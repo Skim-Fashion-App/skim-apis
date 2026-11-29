@@ -1,0 +1,1801 @@
+openapi: 3.0.3
+info:
+  title: Skim API
+  version: 0.1.0
+  description: |
+    API de Skim (curation mode). Ce fichier est la **source de vérité** du contrat :
+    les interfaces des contrôleurs Spring et les DTO Java en sont générés, ainsi que
+    les clients TypeScript de l'application client et du back office.
+
+    ## Conventions
+    - Préfixe `/api/v1`. Identifiants UUID. Montants en **centimes d'euro** (entiers).
+      Dates ISO 8601 en UTC (`2026-11-30T07:00:00Z`).
+    - Énumérations en MAJUSCULES.
+    - Listes de ressources paginées par page : paramètres `page` (à partir de 0) et
+      `size`, réponse `{ items, total, page, size }`. Les listes de **référence**, courtes
+      et bornées (catégories, tenues du quiz, suggestions de marques), sont des tableaux simples.
+    - Erreurs au format Problem Details (RFC 9457, `application/problem+json`), avec un
+      champ `code` stable que les fronts traduisent.
+
+    ## Authentification
+    - Session côté serveur, identifiant transmis par le cookie `SKIM_SESSION`
+      (`HttpOnly`, `Secure`, `SameSite=Lax`, domaine parent des trois sous-domaines).
+    - Protection CSRF : le cookie `XSRF-TOKEN` (lisible par le front) doit être renvoyé
+      dans l'en-tête `X-XSRF-TOKEN` sur toute requête qui n'est pas `GET`, `HEAD` ou `OPTIONS`.
+      `GET /api/v1/auth/csrf` garantit sa présence avant la première requête d'écriture.
+    - L'identité est **toujours** lue dans la session ; aucune route n'accepte d'identifiant
+      d'utilisateur courant en paramètre, en corps ou en en-tête.
+    - Une ressource inaccessible renvoie `404`, qu'elle existe ou non.
+servers:
+  - url: http://localhost:8080
+    description: Développement local
+tags:
+  - name: Identity
+    description: Inscription, connexion, session, réinitialisation du mot de passe.
+  - name: Profile
+    description: Profil de style (quiz en 7 étapes), adresse de livraison, préférences.
+  - name: Catalog
+    description: Catalogue vu par l'utilisateur connecté, filtré sur son profil.
+  - name: Drops
+    description: Drops de l'abonné Premium connecté.
+  - name: Curation
+    description: Composition des drops (curateurs et administrateurs). Aucune donnée de contact ni de livraison.
+  - name: Team
+    description: Administration des abonnés et attribution aux curateurs (administrateurs).
+
+security:
+  - sessionCookie: []
+    csrfHeader: []
+
+paths:
+  # ───────────────────────────── Identity ─────────────────────────────
+  /api/v1/auth/csrf:
+    get:
+      tags: [Identity]
+      operationId: getCsrfToken
+      summary: Dépose le cookie XSRF-TOKEN
+      security: []
+      responses:
+        '204':
+          description: Cookie `XSRF-TOKEN` déposé (ou déjà présent).
+
+  /api/v1/auth/sign-up:
+    post:
+      tags: [Identity]
+      operationId: signUp
+      summary: Crée un compte (rôle USER, plan FREE) et ouvre une session
+      security:
+        - csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SignUpRequest' }
+      responses:
+        '201':
+          description: Compte créé, session ouverte.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CurrentUser' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: '`EMAIL_ALREADY_USED`'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/TooManyAttempts' }
+
+  /api/v1/auth/sign-in:
+    post:
+      tags: [Identity]
+      operationId: signIn
+      summary: Connexion par e-mail et mot de passe
+      description: Régénère l'identifiant de session (protection contre la fixation de session).
+      security:
+        - csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SignInRequest' }
+      responses:
+        '200':
+          description: Session ouverte.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CurrentUser' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401':
+          description: '`INVALID_CREDENTIALS` (message identique que le compte existe ou non)'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyAttempts' }
+
+  /api/v1/auth/sign-out:
+    post:
+      tags: [Identity]
+      operationId: signOut
+      summary: Ferme la session courante
+      responses:
+        '204': { description: 'Session invalidée, cookie supprimé.' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/auth/oauth2/authorization/google:
+    get:
+      tags: [Identity]
+      operationId: startGoogleSignIn
+      summary: Démarre la connexion Google (OpenID Connect, traitée côté serveur)
+      description: |
+        Navigation pleine page (pas d'appel XHR). Redirige vers Google ; au retour,
+        l'API ouvre une session puis redirige vers l'URL configurée de l'application client
+        (`SKIM_CLIENT_APP_URL` + `/auth/callback?status=success` ou `?status=error&code=…`).
+        Un compte existant n'est rattaché que si Google certifie l'e-mail (`email_verified`).
+        Les comptes CURATOR et ADMIN ne peuvent pas se connecter par Google.
+        Codes d'erreur possibles en retour : `GOOGLE_EMAIL_NOT_VERIFIED`, `GOOGLE_SIGN_IN_FAILED`,
+        `GOOGLE_NOT_ALLOWED_FOR_STAFF`.
+      security: []
+      responses:
+        '302':
+          description: Redirection vers Google.
+
+  /api/v1/auth/password-reset:
+    post:
+      tags: [Identity]
+      operationId: requestPasswordReset
+      summary: Demande un lien de réinitialisation
+      description: Réponse identique que le compte existe ou non. Le jeton est à usage unique, valable 30 minutes, stocké haché.
+      security:
+        - csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordResetRequest' }
+      responses:
+        '202': { description: Demande prise en compte. }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyAttempts' }
+
+  /api/v1/auth/password-reset/confirmation:
+    post:
+      tags: [Identity]
+      operationId: confirmPasswordReset
+      summary: Définit un nouveau mot de passe à partir du jeton reçu par e-mail
+      description: Consomme le jeton et invalide toutes les sessions ouvertes du compte. N'ouvre pas de session.
+      security:
+        - csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordResetConfirmation' }
+      responses:
+        '204': { description: Mot de passe modifié. }
+        '400':
+          description: '`INVALID_INPUT` ou `RESET_TOKEN_INVALID` (inconnu, expiré ou déjà utilisé)'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyAttempts' }
+
+  /api/v1/me:
+    get:
+      tags: [Identity]
+      operationId: getCurrentUser
+      summary: Utilisateur de la session courante
+      responses:
+        '200':
+          description: Utilisateur connecté.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CurrentUser' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  # ───────────────────────────── Profile ─────────────────────────────
+  /api/v1/me/profile:
+    get:
+      tags: [Profile]
+      operationId: getProfile
+      summary: Profil de style de l'utilisateur connecté
+      responses:
+        '200':
+          description: Profil (sections nulles tant que l'étape n'est pas enregistrée).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profile' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/me/profile/morphology:
+    put:
+      tags: [Profile]
+      operationId: saveMorphology
+      summary: Étape 1 — morphologie
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Morphology' }
+      responses:
+        '200': { $ref: '#/components/responses/ProfileSaved' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/StepOutOfOrder' }
+
+  /api/v1/me/profile/sizes:
+    put:
+      tags: [Profile]
+      operationId: saveSizes
+      summary: Étape 2 — tailles
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Sizes' }
+      responses:
+        '200': { $ref: '#/components/responses/ProfileSaved' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/StepOutOfOrder' }
+
+  /api/v1/me/profile/deal-breakers:
+    put:
+      tags: [Profile]
+      operationId: saveDealBreakers
+      summary: Étape 3 — motifs de retour rédhibitoires
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DealBreakers' }
+      responses:
+        '200': { $ref: '#/components/responses/ProfileSaved' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/StepOutOfOrder' }
+
+  /api/v1/me/profile/tastes:
+    put:
+      tags: [Profile]
+      operationId: saveTastes
+      summary: Étape 4 — goûts (au moins 5 tenues notées)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Tastes' }
+      responses:
+        '200': { $ref: '#/components/responses/ProfileSaved' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/StepOutOfOrder' }
+
+  /api/v1/me/profile/lifestyle:
+    put:
+      tags: [Profile]
+      operationId: saveLifestyle
+      summary: Étape 5 — style de vie (somme des pourcentages = 100, par pas de 10)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Lifestyle' }
+      responses:
+        '200': { $ref: '#/components/responses/ProfileSaved' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/StepOutOfOrder' }
+
+  /api/v1/me/profile/budget:
+    put:
+      tags: [Profile]
+      operationId: saveBudget
+      summary: Étape 6 — freins et budget mensuel par catégorie
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Budget' }
+      responses:
+        '200': { $ref: '#/components/responses/ProfileSaved' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/StepOutOfOrder' }
+
+  /api/v1/me/profile/brands:
+    put:
+      tags: [Profile]
+      operationId: saveBrands
+      summary: Étape 7 — marques aimées et à éviter, comportement d'achat
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Brands' }
+      responses:
+        '200': { $ref: '#/components/responses/ProfileSaved' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/StepOutOfOrder' }
+
+  /api/v1/me/profile/onboarding-completion:
+    post:
+      tags: [Profile]
+      operationId: completeOnboarding
+      summary: Clôt le quiz (les 7 étapes doivent être enregistrées)
+      responses:
+        '200':
+          description: Quiz terminé.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CurrentUser' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: '`ONBOARDING_INCOMPLETE`'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /api/v1/me/shipping-address:
+    get:
+      tags: [Profile]
+      operationId: getShippingAddress
+      summary: Adresse de livraison de l'utilisateur connecté
+      responses:
+        '200':
+          description: Adresse enregistrée.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShippingAddress' }
+        '204': { description: Aucune adresse enregistrée. }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    put:
+      tags: [Profile]
+      operationId: saveShippingAddress
+      summary: Enregistre l'adresse de livraison
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShippingAddress' }
+      responses:
+        '200':
+          description: Adresse enregistrée.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShippingAddress' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/me/preferences:
+    put:
+      tags: [Profile]
+      operationId: savePreferences
+      summary: Préférences (langue de l'interface et des e-mails)
+      description: Ouvert à tous les rôles (le back office mémorise aussi la langue).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Preferences' }
+      responses:
+        '200':
+          description: Préférences enregistrées.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CurrentUser' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/quiz/outfits:
+    get:
+      tags: [Profile]
+      operationId: listQuizOutfits
+      summary: Tenues proposées à l'étape « Goûts » (liste de référence)
+      responses:
+        '200':
+          description: Tenues.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Outfit' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /api/v1/quiz/brand-suggestions:
+    get:
+      tags: [Profile]
+      operationId: listBrandSuggestions
+      summary: Marques suggérées à l'étape « Marques » (liste de référence)
+      responses:
+        '200':
+          description: Noms de marques.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: string }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  # ───────────────────────────── Catalog ─────────────────────────────
+  /api/v1/catalog/categories:
+    get:
+      tags: [Catalog]
+      operationId: listVisibleCategories
+      summary: Catégories visibles pour le profil (robes et jupes masquées pour un profil homme)
+      description: Sert aussi à l'étape « Budget » du quiz.
+      responses:
+        '200':
+          description: Catégories, dans l'ordre d'affichage.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Category' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/catalog/products:
+    get:
+      tags: [Catalog]
+      operationId: searchProducts
+      summary: Articles visibles pour le profil, enrichis de la disponibilité dans ses tailles
+      description: |
+        Visibilité par genre : profil femme → WOMEN et UNISEX ; profil homme → MEN et UNISEX ;
+        non précisé → tout. La recherche `q` ignore la casse et les accents, et porte sur
+        le nom, la marque et l'enseigne ; tous les mots doivent correspondre.
+      parameters:
+        - $ref: '#/components/parameters/SearchQuery'
+        - $ref: '#/components/parameters/CategoryFilter'
+        - $ref: '#/components/parameters/BrandFilter'
+        - $ref: '#/components/parameters/RetailerFilter'
+        - $ref: '#/components/parameters/MinPrice'
+        - $ref: '#/components/parameters/MaxPrice'
+        - name: sizeFilter
+          in: query
+          required: false
+          description: |
+            `ONLY_PROFILE_SIZES` : uniquement les articles disponibles dans au moins une taille du profil.
+            `PROFILE_SIZES_FIRST` : tous les articles, ceux qui sont disponibles dans les tailles du profil en premier.
+          schema:
+            type: string
+            enum: [ONLY_PROFILE_SIZES, PROFILE_SIZES_FIRST]
+            default: ONLY_PROFILE_SIZES
+        - name: sort
+          in: query
+          required: false
+          description: '`RELEVANCE` : selon `sizeFilter`, puis les plus récents. `NEWEST` : les plus récents seulement.'
+          schema:
+            type: string
+            enum: [RELEVANCE, NEWEST]
+            default: RELEVANCE
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Page d'articles.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProductForUserPage' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/catalog/facets:
+    get:
+      tags: [Catalog]
+      operationId: getCatalogFacets
+      summary: Valeurs disponibles pour les filtres (marques, prix) et rappel des tailles appliquées
+      parameters:
+        - $ref: '#/components/parameters/CategoryFilter'
+      responses:
+        '200':
+          description: Facettes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CatalogFacets' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/catalog/products/{productId}:
+    get:
+      tags: [Catalog]
+      operationId: getProduct
+      summary: Fiche article, avec disponibilité par taille
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+      responses:
+        '200':
+          description: Article.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProductForUser' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ───────────────────────────── Drops ─────────────────────────────
+  /api/v1/drops/current:
+    get:
+      tags: [Drops]
+      operationId: getCurrentDrop
+      summary: Drop en cours (dernier drop publié) de l'abonné Premium connecté
+      responses:
+        '200':
+          description: Drop en cours.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Drop' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/PremiumRequired' }
+        '404':
+          description: '`NO_PUBLISHED_DROP` : aucun drop publié pour le moment.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /api/v1/drops:
+    get:
+      tags: [Drops]
+      operationId: listPastDrops
+      summary: Historique — drops publiés, du plus récent au plus ancien, sans le drop en cours
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Page de drops passés.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DropSummaryPage' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/PremiumRequired' }
+
+  /api/v1/drops/{dropId}:
+    get:
+      tags: [Drops]
+      operationId: getDrop
+      summary: Détail d'un drop publié de l'abonné connecté (en cours ou passé)
+      parameters:
+        - $ref: '#/components/parameters/DropId'
+      responses:
+        '200':
+          description: Drop.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Drop' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/PremiumRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/drops/{dropId}/items/{itemId}/removal:
+    put:
+      tags: [Drops]
+      operationId: removeDropItem
+      summary: Retire un article du drop en cours (idempotent)
+      description: |
+        Le retrait est enregistré comme signal de goût, à part du drop, qui n'est pas modifié.
+        L'article reste visible avec le statut `REMOVED`, côté abonné comme côté curateur.
+      parameters:
+        - $ref: '#/components/parameters/DropId'
+        - $ref: '#/components/parameters/DropItemId'
+      responses:
+        '200':
+          description: Drop mis à jour.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Drop' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/PremiumRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/DropLocked' }
+    delete:
+      tags: [Drops]
+      operationId: restoreDropItem
+      summary: Annule le retrait d'un article du drop en cours (idempotent)
+      parameters:
+        - $ref: '#/components/parameters/DropId'
+        - $ref: '#/components/parameters/DropItemId'
+      responses:
+        '200':
+          description: Drop mis à jour.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Drop' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/PremiumRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/DropLocked' }
+
+  # ───────────────────────────── Curation ─────────────────────────────
+  /api/v1/curation/subscribers:
+    get:
+      tags: [Curation]
+      operationId: listCuratedSubscribers
+      summary: Abonnés Premium dans le périmètre (curateur — ses abonnés ; administrateur — tous)
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Recherche sur le prénom uniquement.
+          schema: { type: string, maxLength: 100 }
+        - name: weekState
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/WeekDropState' }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Page d'abonnés.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SubscriberForCuratorPage' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/curation/subscribers/{subscriberId}:
+    get:
+      tags: [Curation]
+      operationId: getCuratedSubscriber
+      summary: Fiche abonné pour la curation (profil complet, signaux de goût)
+      parameters:
+        - $ref: '#/components/parameters/SubscriberId'
+      responses:
+        '200':
+          description: Fiche abonné.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SubscriberDetailForCurator' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/curation/subscribers/{subscriberId}/catalog:
+    get:
+      tags: [Curation]
+      operationId: searchCatalogForSubscriber
+      summary: Catalogue vu pour l'abonné (genre, tailles) avec les conflits avec son profil
+      parameters:
+        - $ref: '#/components/parameters/SubscriberId'
+        - $ref: '#/components/parameters/SearchQuery'
+        - $ref: '#/components/parameters/CategoryFilter'
+        - $ref: '#/components/parameters/BrandFilter'
+        - $ref: '#/components/parameters/RetailerFilter'
+        - $ref: '#/components/parameters/MinPrice'
+        - $ref: '#/components/parameters/MaxPrice'
+        - name: onlyProfileSizes
+          in: query
+          required: false
+          schema: { type: boolean, default: true }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Page d'articles avec conflits.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CatalogItemForSubscriberPage' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/curation/subscribers/{subscriberId}/drops:
+    get:
+      tags: [Curation]
+      operationId: listSubscriberDrops
+      summary: Historique des drops publiés de l'abonné, du plus récent au plus ancien
+      parameters:
+        - $ref: '#/components/parameters/SubscriberId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Page de drops publiés.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CuratedDropSummaryPage' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/curation/subscribers/{subscriberId}/drops/{dropId}:
+    get:
+      tags: [Curation]
+      operationId: getSubscriberDrop
+      summary: Détail d'un drop publié de l'abonné, avec les articles retirés
+      parameters:
+        - $ref: '#/components/parameters/SubscriberId'
+        - $ref: '#/components/parameters/DropId'
+      responses:
+        '200':
+          description: Drop publié.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CuratedDrop' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/curation/subscribers/{subscriberId}/draft:
+    get:
+      tags: [Curation]
+      operationId: getDraft
+      summary: Brouillon en cours de l'abonné
+      parameters:
+        - $ref: '#/components/parameters/SubscriberId'
+      responses:
+        '200':
+          description: Brouillon, avec conflits et problèmes bloquants recalculés.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CuratedDrop' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`NOT_FOUND` (abonné hors périmètre) ou `NO_DRAFT` (aucun brouillon en cours).'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+    put:
+      tags: [Curation]
+      operationId: saveDraft
+      summary: Crée ou remplace le brouillon (intro, articles, ordre, explications)
+      description: |
+        Remplacement complet : l'ordre du tableau `items` est l'ordre du drop.
+        Un seul brouillon ouvert par abonné. Concurrence optimiste : `expectedVersion`
+        vaut `null` pour créer le brouillon, puis la `version` reçue en dernier.
+        Les explications peuvent être vides dans un brouillon ; elles sont exigées à la publication.
+      parameters:
+        - $ref: '#/components/parameters/SubscriberId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SaveDraftRequest' }
+      responses:
+        '200':
+          description: Brouillon enregistré.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CuratedDrop' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`DROP_FULL` (plus de 20 articles) ou `DRAFT_VERSION_CONFLICT` (brouillon modifié entre-temps).'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /api/v1/curation/subscribers/{subscriberId}/draft/publication:
+    post:
+      tags: [Curation]
+      operationId: publishDraft
+      summary: Publie le brouillon ; il devient le drop en cours et ne sera plus jamais modifié
+      parameters:
+        - $ref: '#/components/parameters/SubscriberId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PublishDraftRequest' }
+      responses:
+        '200':
+          description: Drop publié.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CuratedDrop' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`NOT_FOUND` ou `NO_DRAFT`.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409':
+          description: '`DRAFT_VERSION_CONFLICT`'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422':
+          description: '`DROP_NOT_PUBLISHABLE` ; `issues` liste les articles en cause.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  # ───────────────────────────── Team ─────────────────────────────
+  /api/v1/admin/subscribers:
+    get:
+      tags: [Team]
+      operationId: listSubscribersForAdmin
+      summary: Comptes abonnés (rôle USER), gratuits et Premium
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Recherche sur le prénom et l'e-mail.
+          schema: { type: string, maxLength: 100 }
+        - name: plan
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [FREE, PREMIUM, TESTER]
+        - name: curatorId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+        - name: unassigned
+          in: query
+          required: false
+          description: Seulement les abonnés Premium sans curateur.
+          schema: { type: boolean }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Page d'abonnés.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SubscriberForAdminPage' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/admin/subscribers/{subscriberId}/subscription:
+    put:
+      tags: [Team]
+      operationId: updateSubscription
+      summary: Attribue ou retire le statut Premium (en attendant Stripe)
+      description: Le passage en FREE retire l'attribution au curateur ; le brouillon éventuel est conservé.
+      parameters:
+        - $ref: '#/components/parameters/SubscriberId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateSubscriptionRequest' }
+      responses:
+        '200':
+          description: Abonné mis à jour.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SubscriberForAdmin' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/admin/subscribers/{subscriberId}/curator:
+    put:
+      tags: [Team]
+      operationId: assignCurator
+      summary: Attribue, réattribue ou retire (`null`) le curateur d'un abonné Premium
+      description: Le brouillon en cours suit l'abonné.
+      parameters:
+        - $ref: '#/components/parameters/SubscriberId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AssignCuratorRequest' }
+      responses:
+        '200':
+          description: Abonné mis à jour.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SubscriberForAdmin' }
+        '400':
+          description: '`INVALID_INPUT` ou `INVALID_CURATOR` (compte inconnu ou sans rôle CURATOR).'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`NOT_FOUND` (abonné inconnu ou non Premium).'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /api/v1/admin/curators:
+    get:
+      tags: [Team]
+      operationId: listCurators
+      summary: Curateurs, avec leur charge et l'avancement des drops de la semaine
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Page de curateurs.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CuratorSummaryPage' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: SKIM_SESSION
+      description: Identifiant de session (HttpOnly). La future application mobile le transmettra par l'en-tête `X-Auth-Token`.
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: X-XSRF-TOKEN
+      description: Valeur du cookie `XSRF-TOKEN`, exigée sur les requêtes d'écriture.
+
+  parameters:
+    Page:
+      name: page
+      in: query
+      required: false
+      description: Numéro de page, à partir de 0.
+      schema: { type: integer, format: int32, minimum: 0, default: 0 }
+    PageSize:
+      name: size
+      in: query
+      required: false
+      description: Taille de page (100 au plus).
+      schema: { type: integer, format: int32, minimum: 1, maximum: 100, default: 24 }
+    SearchQuery:
+      name: q
+      in: query
+      required: false
+      schema: { type: string, maxLength: 100 }
+    CategoryFilter:
+      name: category
+      in: query
+      required: false
+      schema: { $ref: '#/components/schemas/Category' }
+    BrandFilter:
+      name: brand
+      in: query
+      required: false
+      description: Marques (paramètre répété, OU logique).
+      style: form
+      explode: true
+      schema:
+        type: array
+        maxItems: 20
+        items: { type: string, maxLength: 100 }
+    RetailerFilter:
+      name: retailer
+      in: query
+      required: false
+      schema: { $ref: '#/components/schemas/Retailer' }
+    MinPrice:
+      name: minPrice
+      in: query
+      required: false
+      description: Prix minimal inclus, en centimes.
+      schema: { $ref: '#/components/schemas/Cents' }
+    MaxPrice:
+      name: maxPrice
+      in: query
+      required: false
+      description: Prix maximal inclus, en centimes.
+      schema: { $ref: '#/components/schemas/Cents' }
+    ProductId:
+      name: productId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    DropId:
+      name: dropId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    DropItemId:
+      name: itemId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    SubscriberId:
+      name: subscriberId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    InvalidInput:
+      description: '`INVALID_INPUT` ; `fieldErrors` détaille les champs refusés.'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthenticated:
+      description: '`UNAUTHENTICATED` : aucune session valide.'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: '`FORBIDDEN` (rôle insuffisant) ou `CSRF_INVALID` (jeton CSRF absent ou invalide).'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    PremiumRequired:
+      description: '`PREMIUM_REQUIRED` (compte gratuit), `FORBIDDEN` ou `CSRF_INVALID`.'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: '`NOT_FOUND` : ressource inexistante ou hors du périmètre de l''utilisateur.'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    TooManyAttempts:
+      description: '`TOO_MANY_ATTEMPTS` ; l''en-tête `Retry-After` donne le délai en secondes.'
+      headers:
+        Retry-After:
+          schema: { type: integer }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    StepOutOfOrder:
+      description: '`STEP_OUT_OF_ORDER` : pendant le quiz, une étape ne peut être enregistrée avant la précédente.'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    DropLocked:
+      description: '`DROP_LOCKED` : le drop n''est plus le drop en cours.'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    ProfileSaved:
+      description: Profil mis à jour.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Profile' }
+
+  schemas:
+    # ───── Communs ─────
+    Cents:
+      type: integer
+      format: int32
+      minimum: 0
+      description: Montant en centimes d'euro.
+    Problem:
+      type: object
+      description: Problem Details (RFC 9457) étendu d'un code stable.
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, format: uri-reference, example: 'https://skim.app/problems/not-found' }
+        title: { type: string }
+        status: { type: integer, format: int32 }
+        detail: { type: string }
+        instance: { type: string, format: uri-reference }
+        code: { $ref: '#/components/schemas/ErrorCode' }
+        fieldErrors:
+          type: array
+          items: { $ref: '#/components/schemas/FieldError' }
+        issues:
+          type: array
+          description: Présent pour `DROP_NOT_PUBLISHABLE`.
+          items: { $ref: '#/components/schemas/PublishIssue' }
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field: { type: string, example: 'password' }
+        message: { type: string }
+    ErrorCode:
+      type: string
+      enum:
+        - INVALID_INPUT
+        - UNAUTHENTICATED
+        - FORBIDDEN
+        - CSRF_INVALID
+        - NOT_FOUND
+        - TOO_MANY_ATTEMPTS
+        - INVALID_CREDENTIALS
+        - EMAIL_ALREADY_USED
+        - RESET_TOKEN_INVALID
+        - STEP_OUT_OF_ORDER
+        - ONBOARDING_INCOMPLETE
+        - PREMIUM_REQUIRED
+        - NO_PUBLISHED_DROP
+        - DROP_LOCKED
+        - NO_DRAFT
+        - DROP_FULL
+        - DRAFT_VERSION_CONFLICT
+        - DROP_NOT_PUBLISHABLE
+        - INVALID_CURATOR
+        - INTERNAL_ERROR
+
+    # ───── Identity ─────
+    Role:
+      type: string
+      enum: [USER, CURATOR, ADMIN]
+    Plan:
+      type: string
+      enum: [FREE, PREMIUM]
+    Language:
+      type: string
+      enum: [fr, en]
+    Email:
+      type: string
+      format: email
+      maxLength: 254
+    Password:
+      type: string
+      format: password
+      minLength: 8
+      maxLength: 128
+    CurrentUser:
+      type: object
+      required: [id, email, firstName, role, plan, onboardingCompleted, language, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        email: { $ref: '#/components/schemas/Email' }
+        firstName: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+        plan:
+          type: string
+          allOf: [{ $ref: '#/components/schemas/Plan' }]
+          nullable: true
+          description: Forfait de l'abonné ; `null` pour un compte CURATOR ou ADMIN.
+        onboardingCompleted:
+          type: boolean
+          nullable: true
+          description: '`null` pour un compte CURATOR ou ADMIN.'
+        language: { $ref: '#/components/schemas/Language' }
+        createdAt: { type: string, format: date-time }
+    SignUpRequest:
+      type: object
+      required: [firstName, email, password]
+      properties:
+        firstName: { type: string, minLength: 1, maxLength: 60 }
+        email: { $ref: '#/components/schemas/Email' }
+        password: { $ref: '#/components/schemas/Password' }
+        language:
+          allOf: [{ $ref: '#/components/schemas/Language' }]
+          description: Langue choisie avant l'inscription ; `fr` par défaut.
+    SignInRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { $ref: '#/components/schemas/Email' }
+        password: { type: string, format: password, minLength: 1, maxLength: 128 }
+    PasswordResetRequest:
+      type: object
+      required: [email]
+      properties:
+        email: { $ref: '#/components/schemas/Email' }
+    PasswordResetConfirmation:
+      type: object
+      required: [token, newPassword]
+      properties:
+        token: { type: string, minLength: 1, maxLength: 200 }
+        newPassword: { $ref: '#/components/schemas/Password' }
+
+    # ───── Profile ─────
+    Gender:
+      type: string
+      enum: [FEMALE, MALE, UNSPECIFIED]
+    ClothingSize:
+      type: string
+      enum: [XXS, XS, S, M, L, XL, XXL, 3XL, 4XL]
+    ShoeSize:
+      type: integer
+      format: int32
+      minimum: 34
+      maximum: 48
+    DealBreaker:
+      type: string
+      enum: [TIGHT_SHOULDERS, TOO_LONG, TOO_SHORT, NON_STRETCH_WAIST, NON_BREATHABLE_FABRIC, CLINGS_WRONG_PLACE, SEE_THROUGH, OTHER]
+    GarmentType:
+      type: string
+      enum: [SKIRT, DRESS, SHORTS, CROP_TOP, SUIT, LEGGINGS, TANK_TOP, HEELS, TURTLENECK, HOODIE]
+    Barrier:
+      type: string
+      enum: [PRICE, FIT_UNCERTAINTY, NO_TIME, TOO_MUCH_CHOICE, RETURNS_HASSLE, SUSTAINABILITY, UNSURE_OF_STYLE]
+    ShoppingBehavior:
+      type: string
+      enum: [IMPULSE, PLANNED, SALES_ONLY, RARELY, WHEN_NEEDED]
+    Frustration:
+      type: string
+      enum: [SIZE_INCONSISTENCY, TIME_SPENT, RETURNS, TOO_MANY_OPTIONS, QUALITY, NOTHING_FITS_STYLE]
+    Morphology:
+      type: object
+      required: [gender, heightCm, weightKg]
+      properties:
+        gender: { $ref: '#/components/schemas/Gender' }
+        heightCm: { type: integer, format: int32, minimum: 120, maximum: 230 }
+        weightKg: { type: integer, format: int32, minimum: 30, maximum: 250 }
+    Sizes:
+      type: object
+      required: [tops, bottoms, shoes]
+      properties:
+        tops:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/ClothingSize' }
+        bottoms:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/ClothingSize' }
+        shoes:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/ShoeSize' }
+    DealBreakers:
+      type: object
+      required: [items, other]
+      properties:
+        items:
+          type: array
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/DealBreaker' }
+        other: { type: string, maxLength: 300, description: 'Précision libre, utile si `items` contient OTHER.' }
+    Tastes:
+      type: object
+      required: [likedOutfitIds, dislikedOutfitIds, neverWorn]
+      description: Au moins 5 tenues notées au total ; une tenue ne peut être à la fois aimée et rejetée.
+      properties:
+        likedOutfitIds:
+          type: array
+          uniqueItems: true
+          items: { type: string, maxLength: 20 }
+        dislikedOutfitIds:
+          type: array
+          uniqueItems: true
+          items: { type: string, maxLength: 20 }
+        neverWorn:
+          type: array
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/GarmentType' }
+    Lifestyle:
+      type: object
+      description: Répartition du temps en pourcentage, par pas de 10 ; la somme vaut 100.
+      required: [OFFICE, REMOTE, NIGHT_OUT, CASUAL_SPORT, STREETWEAR]
+      properties:
+        OFFICE: { $ref: '#/components/schemas/Percent' }
+        REMOTE: { $ref: '#/components/schemas/Percent' }
+        NIGHT_OUT: { $ref: '#/components/schemas/Percent' }
+        CASUAL_SPORT: { $ref: '#/components/schemas/Percent' }
+        STREETWEAR: { $ref: '#/components/schemas/Percent' }
+    Percent:
+      type: integer
+      format: int32
+      minimum: 0
+      maximum: 100
+      multipleOf: 10
+    Budget:
+      type: object
+      required: [barriers, monthlyByCategory]
+      properties:
+        barriers:
+          type: array
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Barrier' }
+        monthlyByCategory: { $ref: '#/components/schemas/BudgetByCategory' }
+    BudgetByCategory:
+      type: object
+      description: Budget mensuel par catégorie, en centimes ; une catégorie absente n'a pas de budget déclaré.
+      properties:
+        TOPS: { $ref: '#/components/schemas/Cents' }
+        BOTTOMS: { $ref: '#/components/schemas/Cents' }
+        SHOES: { $ref: '#/components/schemas/Cents' }
+        ACCESSORIES: { $ref: '#/components/schemas/Cents' }
+        DRESSES: { $ref: '#/components/schemas/Cents' }
+        SKIRTS: { $ref: '#/components/schemas/Cents' }
+    Brands:
+      type: object
+      required: [liked, avoided]
+      properties:
+        liked:
+          type: array
+          maxItems: 30
+          uniqueItems: true
+          items: { type: string, minLength: 1, maxLength: 60 }
+        avoided:
+          type: array
+          maxItems: 30
+          uniqueItems: true
+          items: { type: string, minLength: 1, maxLength: 60 }
+        behavior:
+          type: string
+          allOf: [{ $ref: '#/components/schemas/ShoppingBehavior' }]
+          nullable: true
+        mainFrustration:
+          type: string
+          allOf: [{ $ref: '#/components/schemas/Frustration' }]
+          nullable: true
+    Profile:
+      type: object
+      description: Profil de style ; une section par étape du quiz, `null` tant qu'elle n'est pas enregistrée.
+      required: [onboardingStep, morphology, sizes, dealBreakers, tastes, lifestyle, budget, brands]
+      properties:
+        onboardingStep:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 7
+          description: Dernière étape enregistrée (0 = quiz non commencé).
+        morphology:
+          type: object
+          allOf: [{ $ref: '#/components/schemas/Morphology' }]
+          nullable: true
+        sizes:
+          type: object
+          allOf: [{ $ref: '#/components/schemas/Sizes' }]
+          nullable: true
+        dealBreakers:
+          type: object
+          allOf: [{ $ref: '#/components/schemas/DealBreakers' }]
+          nullable: true
+        tastes:
+          type: object
+          allOf: [{ $ref: '#/components/schemas/Tastes' }]
+          nullable: true
+        lifestyle:
+          type: object
+          allOf: [{ $ref: '#/components/schemas/Lifestyle' }]
+          nullable: true
+        budget:
+          type: object
+          allOf: [{ $ref: '#/components/schemas/Budget' }]
+          nullable: true
+        brands:
+          type: object
+          allOf: [{ $ref: '#/components/schemas/Brands' }]
+          nullable: true
+    Outfit:
+      type: object
+      required: [id, imageUrl]
+      properties:
+        id: { type: string, example: 'o01' }
+        imageUrl: { type: string, format: uri-reference }
+    ShippingAddress:
+      type: object
+      required: [fullName, line1, postalCode, city]
+      properties:
+        fullName: { type: string, minLength: 1, maxLength: 100 }
+        line1: { type: string, minLength: 1, maxLength: 200 }
+        line2: { type: string, maxLength: 200, nullable: true }
+        postalCode: { type: string, pattern: '^[0-9]{5}$' }
+        city: { type: string, minLength: 1, maxLength: 100 }
+    Preferences:
+      type: object
+      required: [language]
+      properties:
+        language: { $ref: '#/components/schemas/Language' }
+
+    # ───── Catalog ─────
+    Retailer:
+      type: string
+      enum: [ASOS, ZARA, UNIQLO]
+    Category:
+      type: string
+      enum: [TOPS, BOTTOMS, SHOES, ACCESSORIES, DRESSES, SKIRTS]
+    ProductGender:
+      type: string
+      enum: [WOMEN, MEN, UNISEX]
+    Availability:
+      type: string
+      enum: [AVAILABLE, UNAVAILABLE, UNKNOWN]
+    ProductVariant:
+      type: object
+      required: [size, availability]
+      properties:
+        size: { type: string, description: '« M », « 42 » ou « TU » (taille unique).' }
+        availability: { $ref: '#/components/schemas/Availability' }
+    ProductForUser:
+      type: object
+      description: Article enrichi pour un profil (celui de l'utilisateur connecté, ou de l'abonné en curation).
+      required: [id, retailer, brand, name, category, gender, garmentTypes, price, imageUrl, retailerUrl, variants, tryOnEligible, publishedAt, profileSizes, availableInProfileSizes]
+      properties:
+        id: { type: string, format: uuid }
+        retailer: { $ref: '#/components/schemas/Retailer' }
+        brand: { type: string }
+        name: { type: string }
+        category: { $ref: '#/components/schemas/Category' }
+        gender: { $ref: '#/components/schemas/ProductGender' }
+        garmentTypes:
+          type: array
+          description: Types de pièce, pour le rapprochement avec les « pièces jamais portées ».
+          items: { $ref: '#/components/schemas/GarmentType' }
+        price: { $ref: '#/components/schemas/Cents' }
+        imageUrl: { type: string, format: uri-reference }
+        retailerUrl: { type: string, format: uri }
+        variants:
+          type: array
+          items: { $ref: '#/components/schemas/ProductVariant' }
+        tryOnEligible: { type: boolean }
+        publishedAt: { type: string, format: date-time }
+        profileSizes:
+          type: array
+          description: Tailles du profil pertinentes pour la catégorie (hauts et robes → hauts ; bas et jupes → bas ; chaussures → pointures ; accessoires → TU).
+          items: { type: string }
+        availableInProfileSizes:
+          type: boolean
+          description: Vrai si au moins une taille du profil est AVAILABLE.
+    ProductForUserPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/ProductForUser' }
+    PriceRange:
+      type: object
+      required: [min, max]
+      properties:
+        min: { $ref: '#/components/schemas/Cents' }
+        max: { $ref: '#/components/schemas/Cents' }
+    AppliedSizes:
+      type: object
+      required: [tops, bottoms, shoes]
+      properties:
+        tops: { type: array, items: { type: string } }
+        bottoms: { type: array, items: { type: string } }
+        shoes: { type: array, items: { type: string } }
+    CatalogFacets:
+      type: object
+      required: [brands, categories, priceRange, appliedSizes]
+      properties:
+        brands: { type: array, items: { type: string } }
+        categories: { type: array, items: { $ref: '#/components/schemas/Category' } }
+        priceRange: { $ref: '#/components/schemas/PriceRange' }
+        appliedSizes: { $ref: '#/components/schemas/AppliedSizes' }
+    PageMeta:
+      type: object
+      required: [total, page, size]
+      properties:
+        total: { type: integer, format: int64, minimum: 0 }
+        page: { type: integer, format: int32, minimum: 0 }
+        size: { type: integer, format: int32, minimum: 1 }
+
+    # ───── Drops ─────
+    DropItemStatus:
+      type: string
+      enum: [ACTIVE, REMOVED]
+    DropItem:
+      type: object
+      required: [id, position, product, explanation, status, removedAt]
+      properties:
+        id: { type: string, format: uuid }
+        position: { type: integer, format: int32, minimum: 1, maximum: 20 }
+        product: { $ref: '#/components/schemas/ProductForUser' }
+        explanation: { type: string }
+        status: { $ref: '#/components/schemas/DropItemStatus' }
+        removedAt: { type: string, format: date-time, nullable: true }
+    Drop:
+      type: object
+      required: [id, weekOf, publishedAt, isCurrent, curatorName, intro, items]
+      properties:
+        id: { type: string, format: uuid }
+        weekOf: { type: string, format: date, description: 'Lundi de la semaine de publication (Europe/Paris).' }
+        publishedAt: { type: string, format: date-time }
+        isCurrent: { type: boolean, description: Seul le drop en cours accepte les retraits. }
+        curatorName: { type: string, description: Prénom du curateur attitré au moment de la publication. }
+        intro: { type: string }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/DropItem' }
+    DropSummary:
+      type: object
+      required: [id, weekOf, publishedAt, itemCount, removedCount, previewImageUrls]
+      properties:
+        id: { type: string, format: uuid }
+        weekOf: { type: string, format: date }
+        publishedAt: { type: string, format: date-time }
+        itemCount: { type: integer, format: int32, description: "Nombre total d'articles publiés, retirés compris." }
+        removedCount: { type: integer, format: int32 }
+        previewImageUrls:
+          type: array
+          maxItems: 4
+          items: { type: string, format: uri-reference }
+    DropSummaryPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/DropSummary' }
+
+    # ───── Curation ─────
+    WeekDropState:
+      type: string
+      description: 'État du drop de la semaine courante : TODO (rien), DRAFT (brouillon ouvert), PUBLISHED (publié cette semaine).'
+      enum: [TODO, DRAFT, PUBLISHED]
+    WeekDropInfo:
+      type: object
+      required: [weekOf, state, draftItemCount]
+      properties:
+        weekOf: { type: string, format: date }
+        state: { $ref: '#/components/schemas/WeekDropState' }
+        draftItemCount: { type: integer, format: int32 }
+    SubscriberForCurator:
+      type: object
+      description: Abonné vu en curation. Ne contient, par construction, ni e-mail ni donnée de livraison.
+      required: [id, firstName, curatorId, curatorName, weekDrop]
+      properties:
+        id: { type: string, format: uuid }
+        firstName: { type: string }
+        curatorId: { type: string, format: uuid, nullable: true }
+        curatorName: { type: string, nullable: true }
+        weekDrop: { $ref: '#/components/schemas/WeekDropInfo' }
+    SubscriberForCuratorPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/SubscriberForCurator' }
+    RemovedSignal:
+      type: object
+      required: [product, dropId, weekOf, removedAt]
+      properties:
+        product: { $ref: '#/components/schemas/ProductForUser' }
+        dropId: { type: string, format: uuid }
+        weekOf: { type: string, format: date }
+        removedAt: { type: string, format: date-time }
+    SubscriberDetailForCurator:
+      allOf:
+        - $ref: '#/components/schemas/SubscriberForCurator'
+        - type: object
+          required: [profile, removedProducts, monthlyBudgetTotal, favoriteCategories]
+          properties:
+            profile: { $ref: '#/components/schemas/Profile' }
+            removedProducts:
+              type: array
+              description: Articles retirés par l'abonné dans ses drops publiés, du plus récent au plus ancien.
+              items: { $ref: '#/components/schemas/RemovedSignal' }
+            monthlyBudgetTotal: { $ref: '#/components/schemas/Cents' }
+            favoriteCategories:
+              type: array
+              description: Les deux catégories au budget le plus élevé.
+              items: { $ref: '#/components/schemas/Category' }
+    ConflictType:
+      type: string
+      enum: [AVOIDED_BRAND, NEVER_WORN, OVER_BUDGET, PREVIOUSLY_REMOVED, SIZE_UNAVAILABLE]
+    Conflict:
+      type: object
+      description: |
+        Conflit entre un article et le profil. Informatif, sauf `SIZE_UNAVAILABLE` (`blocking`),
+        qui empêche la publication. Seuls les champs pertinents pour le type sont renseignés.
+      required: [type, blocking]
+      properties:
+        type: { $ref: '#/components/schemas/ConflictType' }
+        blocking: { type: boolean }
+        brand: { type: string, description: AVOIDED_BRAND }
+        garmentType: { $ref: '#/components/schemas/GarmentType' }
+        category: { $ref: '#/components/schemas/Category' }
+        budget:
+          allOf: [{ $ref: '#/components/schemas/Cents' }]
+          description: OVER_BUDGET — budget mensuel de la catégorie.
+        removedFromDropId: { type: string, format: uuid, description: PREVIOUSLY_REMOVED }
+        removedWeekOf: { type: string, format: date, description: PREVIOUSLY_REMOVED }
+    SizeAvailability:
+      type: object
+      required: [status, sizes]
+      description: 'Disponibilité dans les tailles de l''abonné : AVAILABLE si au moins une est disponible, UNAVAILABLE si toutes sont indisponibles, sinon UNKNOWN.'
+      properties:
+        status: { $ref: '#/components/schemas/Availability' }
+        sizes:
+          type: array
+          items: { $ref: '#/components/schemas/ProductVariant' }
+    CatalogItemForSubscriber:
+      allOf:
+        - $ref: '#/components/schemas/ProductForUser'
+        - type: object
+          required: [conflicts]
+          properties:
+            conflicts:
+              type: array
+              items: { $ref: '#/components/schemas/Conflict' }
+    CatalogItemForSubscriberPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/CatalogItemForSubscriber' }
+    CuratedDropStatus:
+      type: string
+      enum: [DRAFT, PUBLISHED]
+    CuratedDropItem:
+      type: object
+      required: [id, position, product, explanation, sizeAvailability, conflicts, removedBySubscriber, removedAt]
+      properties:
+        id: { type: string, format: uuid }
+        position: { type: integer, format: int32, minimum: 1, maximum: 20 }
+        product: { $ref: '#/components/schemas/ProductForUser' }
+        explanation: { type: string }
+        sizeAvailability: { $ref: '#/components/schemas/SizeAvailability' }
+        conflicts:
+          type: array
+          items: { $ref: '#/components/schemas/Conflict' }
+        removedBySubscriber: { type: boolean }
+        removedAt: { type: string, format: date-time, nullable: true }
+    PublishIssueCode:
+      type: string
+      enum: [EMPTY, MISSING_EXPLANATION, SIZE_UNAVAILABLE, SIZE_UNKNOWN]
+    PublishIssue:
+      type: object
+      required: [code, itemId, productId, productName]
+      properties:
+        code: { $ref: '#/components/schemas/PublishIssueCode' }
+        itemId: { type: string, format: uuid, nullable: true }
+        productId: { type: string, format: uuid, nullable: true }
+        productName: { type: string, nullable: true }
+    CategoryBudgetWarning:
+      type: object
+      required: [category, total, budget]
+      properties:
+        category: { $ref: '#/components/schemas/Category' }
+        total: { $ref: '#/components/schemas/Cents' }
+        budget: { $ref: '#/components/schemas/Cents' }
+    CuratedDrop:
+      type: object
+      required: [id, subscriberId, subscriberFirstName, status, weekOf, curatorName, intro, items, maxItems, version, createdAt, updatedAt, publishedAt, issues, budgetWarnings]
+      properties:
+        id: { type: string, format: uuid }
+        subscriberId: { type: string, format: uuid }
+        subscriberFirstName: { type: string }
+        status: { $ref: '#/components/schemas/CuratedDropStatus' }
+        weekOf: { type: string, format: date, nullable: true, description: Fixé à la publication. }
+        curatorName: { type: string }
+        intro: { type: string }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/CuratedDropItem' }
+        maxItems: { type: integer, format: int32, example: 20 }
+        version: { type: integer, format: int64, description: Version du brouillon (concurrence optimiste). }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        publishedAt: { type: string, format: date-time, nullable: true }
+        issues:
+          type: array
+          description: Problèmes bloquant la publication (vide = publiable ; toujours vide pour un drop publié).
+          items: { $ref: '#/components/schemas/PublishIssue' }
+        budgetWarnings:
+          type: array
+          description: Catégories dont le cumul dans le drop dépasse le budget mensuel (avertissement).
+          items: { $ref: '#/components/schemas/CategoryBudgetWarning' }
+    CuratedDropSummary:
+      type: object
+      required: [id, weekOf, publishedAt, curatorName, itemCount, removedCount, previewImageUrls]
+      properties:
+        id: { type: string, format: uuid }
+        weekOf: { type: string, format: date }
+        publishedAt: { type: string, format: date-time }
+        curatorName: { type: string }
+        itemCount: { type: integer, format: int32 }
+        removedCount: { type: integer, format: int32 }
+        previewImageUrls:
+          type: array
+          maxItems: 4
+          items: { type: string, format: uri-reference }
+    CuratedDropSummaryPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/CuratedDropSummary' }
+    DraftItemInput:
+      type: object
+      required: [productId, explanation]
+      properties:
+        productId: { type: string, format: uuid }
+        explanation: { type: string, maxLength: 1000 }
+    SaveDraftRequest:
+      type: object
+      required: [intro, items, expectedVersion]
+      properties:
+        intro: { type: string, maxLength: 2000 }
+        items:
+          type: array
+          description: Articles dans l'ordre du drop ; un même article ne peut figurer deux fois. 20 au plus (`DROP_FULL` au-delà).
+          items: { $ref: '#/components/schemas/DraftItemInput' }
+        expectedVersion:
+          type: integer
+          format: int64
+          nullable: true
+          description: '`null` pour créer le brouillon ; sinon la dernière `version` reçue.'
+    PublishDraftRequest:
+      type: object
+      required: [expectedVersion]
+      properties:
+        expectedVersion:
+          type: integer
+          format: int64
+          description: Version du brouillon relue par le curateur avant publication.
+
+    # ───── Team ─────
+    SubscriberForAdmin:
+      type: object
+      required: [id, firstName, email, plan, isTester, createdAt, onboardingCompleted, curatorId, curatorName]
+      properties:
+        id: { type: string, format: uuid }
+        firstName: { type: string }
+        email: { $ref: '#/components/schemas/Email' }
+        plan: { $ref: '#/components/schemas/Plan' }
+        isTester: { type: boolean, description: 'Premium offert (bêta-testeur), non facturé.' }
+        createdAt: { type: string, format: date-time }
+        onboardingCompleted: { type: boolean }
+        curatorId: { type: string, format: uuid, nullable: true }
+        curatorName: { type: string, nullable: true }
+    SubscriberForAdminPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/SubscriberForAdmin' }
+    UpdateSubscriptionRequest:
+      type: object
+      required: [plan, isTester]
+      properties:
+        plan: { $ref: '#/components/schemas/Plan' }
+        isTester: { type: boolean, description: N'a de sens qu'avec PREMIUM. }
+    AssignCuratorRequest:
+      type: object
+      required: [curatorId]
+      properties:
+        curatorId: { type: string, format: uuid, nullable: true }
+    WeekProgress:
+      type: object
+      required: [todo, draft, published]
+      properties:
+        todo: { type: integer, format: int32 }
+        draft: { type: integer, format: int32 }
+        published: { type: integer, format: int32 }
+    CuratorSummary:
+      type: object
+      required: [id, firstName, email, subscriberCount, week]
+      properties:
+        id: { type: string, format: uuid }
+        firstName: { type: string }
+        email: { $ref: '#/components/schemas/Email' }
+        subscriberCount: { type: integer, format: int32 }
+        week: { $ref: '#/components/schemas/WeekProgress' }
+    CuratorSummaryPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/CuratorSummary' }
