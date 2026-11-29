@@ -1,0 +1,63 @@
+# Configuration commune. Toute valeur propre à un environnement vient d'une variable d'environnement
+# (voir README.md) ; aucun secret ne figure dans le dépôt.
+spring:
+  application:
+    name: skim-api
+  profiles:
+    default: dev
+  datasource:
+    url: ${SKIM_DB_URL}
+    username: ${SKIM_DB_USER}
+    password: ${SKIM_DB_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  flyway:
+    locations: classpath:db/migration
+  session:
+    jdbc:
+      initialize-schema: never   # tables créées par Flyway (V1)
+    timeout: ${skim.cookie.session-idle-timeout}
+  mvc:
+    problemdetails:
+      enabled: true
+  jackson:
+    time-zone: UTC
+
+server:
+  forward-headers-strategy: framework
+  error:
+    include-stacktrace: never
+    include-message: never
+  servlet:
+    session:
+      cookie:
+        name: SKIM_SESSION
+        http-only: true
+        secure: ${skim.cookie.secure}
+        same-site: lax
+        domain: ${skim.cookie.domain}
+        path: /
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+
+skim:
+  allowed-origins: ${SKIM_ALLOWED_ORIGINS}
+  client-app-url: ${SKIM_CLIENT_APP_URL}
+  backoffice-app-url: ${SKIM_BACKOFFICE_APP_URL}
+  cookie:
+    domain: ${SKIM_COOKIE_DOMAIN:}
+    secure: true
+    session-idle-timeout: ${SKIM_SESSION_IDLE_TIMEOUT:P14D}

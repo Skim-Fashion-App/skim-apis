@@ -1,0 +1,49 @@
+package app.skim.api.shared;
+
+import app.skim.contract.model.ErrorCode;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import org.springframework.http.HttpStatus;
+
+/**
+ * Erreur métier traduite en Problem Details (RFC 9457) avec un {@code code} stable du contrat (ADR 0003).
+ * Les propriétés supplémentaires (par exemple {@code issues}) sont ajoutées au corps de la réponse.
+ */
+public class SkimException extends RuntimeException {
+
+    private final ErrorCode code;
+    private final HttpStatus status;
+    private final Map<String, Object> properties;
+
+    public SkimException(ErrorCode code, HttpStatus status, String detail) {
+        this(code, status, detail, Map.of());
+    }
+
+    public SkimException(ErrorCode code, HttpStatus status, String detail, Map<String, Object> properties) {
+        super(detail);
+        this.code = code;
+        this.status = status;
+        this.properties = Map.copyOf(new LinkedHashMap<>(properties));
+    }
+
+    /** Ressource inexistante ou hors du périmètre de l'utilisateur : la réponse ne distingue pas les deux cas. */
+    public static SkimException notFound() {
+        return new SkimException(ErrorCode.NOT_FOUND, HttpStatus.NOT_FOUND, "Ressource introuvable.");
+    }
+
+    public static SkimException invalidInput(String detail) {
+        return new SkimException(ErrorCode.INVALID_INPUT, HttpStatus.BAD_REQUEST, detail);
+    }
+
+    public ErrorCode code() {
+        return code;
+    }
+
+    public HttpStatus status() {
+        return status;
+    }
+
+    public Map<String, Object> properties() {
+        return properties;
+    }
+}

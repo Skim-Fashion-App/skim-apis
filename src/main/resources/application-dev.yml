@@ -1,0 +1,21 @@
+# Développement local : valeurs par défaut adaptées à docker compose et aux fronts lancés avec Vite.
+spring:
+  datasource:
+    url: ${SKIM_DB_URL:jdbc:postgresql://localhost:5432/skim}
+    username: ${SKIM_DB_USER:skim}
+    password: ${SKIM_DB_PASSWORD:skim}
+  flyway:
+    # Données de démonstration (ADR 0015) : jamais chargées hors du profil dev.
+    locations: classpath:db/migration,classpath:db/dev
+
+management:
+  endpoint:
+    health:
+      show-details: always
+
+skim:
+  allowed-origins: ${SKIM_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:5174,http://localhost:4173,http://localhost:4174}
+  client-app-url: ${SKIM_CLIENT_APP_URL:http://localhost:5173}
+  backoffice-app-url: ${SKIM_BACKOFFICE_APP_URL:http://localhost:5174}
+  cookie:
+    secure: false   # http://localhost ; tous les autres profils imposent Secure

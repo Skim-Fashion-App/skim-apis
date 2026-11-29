@@ -1,0 +1,7 @@
+# Tests d'intégration : la base est fournie par Testcontainers (@ServiceConnection).
+skim:
+  allowed-origins: http://app.skim.test,http://admin.skim.test
+  client-app-url: http://app.skim.test
+  backoffice-app-url: http://admin.skim.test
+  cookie:
+    secure: false   # le client de test parle HTTP ; l'attribut Secure est vérifié par un test dédié

@@ -1,0 +1,131 @@
+package app.skim.api.support;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.CookieManager;
+import java.net.CookiePolicy;
+import java.net.HttpCookie;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Client HTTP de test qui se comporte comme un navigateur : il conserve ses cookies (session, CSRF)
+ * et renvoie le jeton CSRF dans l'en-tête {@code X-XSRF-TOKEN} sur les requêtes d'écriture.
+ * Chaque réponse est validée contre le contrat, sauf appel explicite à {@link Call#outsideContract()}.
+ */
+public final class ApiClient {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    private final String baseUrl;
+    private final CookieManager cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
+    private final HttpClient http;
+
+    ApiClient(String baseUrl) {
+        this.baseUrl = baseUrl;
+        this.http = HttpClient.newBuilder()
+                .cookieHandler(cookies)
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .connectTimeout(Duration.ofSeconds(5))
+                .build();
+    }
+
+    public Call get(String path) {
+        return new Call("GET", path);
+    }
+
+    public Call post(String path) {
+        return new Call("POST", path);
+    }
+
+    public Call put(String path) {
+        return new Call("PUT", path);
+    }
+
+    public Call delete(String path) {
+        return new Call("DELETE", path);
+    }
+
+    public Call options(String path) {
+        return new Call("OPTIONS", path).outsideContract();
+    }
+
+    public Optional<String> cookie(String name) {
+        return cookies.getCookieStore().getCookies().stream()
+                .filter(c -> c.getName().equals(name))
+                .map(HttpCookie::getValue)
+                .findFirst();
+    }
+
+    /** Requête en cours de construction. */
+    public final class Call {
+        private final String method;
+        private final String path;
+        private final Map<String, String> headers = new LinkedHashMap<>();
+        private String body;
+        private boolean csrf = true;
+        private boolean checkContract = true;
+
+        private Call(String method, String path) {
+            this.method = method;
+            this.path = path;
+        }
+
+        public Call json(Object payload) {
+            this.body = payload instanceof String s ? s : JSON.writeValueAsString(payload);
+            headers.put("Content-Type", "application/json");
+            return this;
+        }
+
+        public Call header(String name, String value) {
+            headers.put(name, value);
+            return this;
+        }
+
+        /** N'envoie pas le jeton CSRF (pour tester le refus). */
+        public Call withoutCsrf() {
+            this.csrf = false;
+            return this;
+        }
+
+        /** Route hors contrat (actuator, préflight CORS, route inconnue) : pas de validation. */
+        public Call outsideContract() {
+            this.checkContract = false;
+            return this;
+        }
+
+        public ApiResponse send() {
+            HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(baseUrl + path))
+                    .timeout(Duration.ofSeconds(30))
+                    .method(method, body == null
+                            ? HttpRequest.BodyPublishers.noBody()
+                            : HttpRequest.BodyPublishers.ofString(body));
+            headers.putIfAbsent("Accept", "application/json, application/problem+json");
+            boolean write = !(method.equals("GET") || method.equals("HEAD") || method.equals("OPTIONS"));
+            if (write && csrf) {
+                cookie("XSRF-TOKEN").ifPresent(token -> headers.put("X-XSRF-TOKEN", token));
+            }
+            headers.forEach(request::header);
+            try {
+                HttpResponse<String> response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+                ApiResponse result = new ApiResponse(response.statusCode(), response.headers().map(), response.body());
+                if (checkContract) {
+                    ContractValidator.assertConforms(method, path, result);
+                }
+                return result;
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+}

@@ -24,4 +24,11 @@ Les décisions structurantes sont consignées sous forme d'ADR dans [`docs/adr/`
 
 ## Décisions mineures
 
-_Aucune pour l'instant._
+| Date | Décision | Raison |
+| --- | --- | --- |
+| 2026-11-29 | Le champ `type` des erreurs vaut `urn:skim:problem:<code>` (par exemple `urn:skim:problem:not-found`). | La RFC 9457 demande un URI stable par type d'erreur ; une URN évite de dépendre d'un nom de domaine qui n'est pas encore choisi. |
+| 2026-11-29 | Image PostgreSQL `postgres:17-alpine`, identique en développement (`docker-compose.yml`) et en test (Testcontainers). | Mêmes comportements partout ; image légère. |
+| 2026-11-29 | Tests unitaires exécutés par Surefire (`*Test`), tests d'intégration par Failsafe (`*IT`), les deux dans `mvn verify`. | `mvn test` reste rapide et sans Docker ; `verify` exécute tout. |
+| 2026-11-29 | En profil `prod`, le démarrage échoue avec la liste des variables d'environnement manquantes (`RequiredSettingsCheck`). | Sans cela, l'erreur affichée est celle de la première dépendance touchée (par exemple « 'url' must start with "jdbc" »), sans nommer la variable absente. |
+| 2026-11-29 | L'image Docker est construite en plusieurs étapes (Maven, puis JRE 25 Alpine, utilisateur non root, couches Spring Boot extraites). | `docker compose up` fonctionne en une commande, sans Java installé sur le poste. |
+| 2026-11-29 | Le cookie `XSRF-TOKEN` est déposé dès la première réponse, quelle qu'elle soit. | Le front peut écrire dès qu'il a fait un premier `GET`, y compris `GET /api/v1/me` ; `GET /api/v1/auth/csrf` reste disponible pour le garantir explicitement. |
