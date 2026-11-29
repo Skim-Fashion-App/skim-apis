@@ -23,6 +23,26 @@ class ContractValidatorTest {
     }
 
     @Test
+    void acceptsNullForANullableEnumeration() {
+        String staff = """
+                {"id":"6f1c1a52-58b5-4b4e-9d3f-0b0c4c1f8e11","email":"lea@example.com","firstName":"Léa",
+                 "role":"CURATOR","plan":null,"onboardingCompleted":null,"language":"fr",
+                 "createdAt":"2026-11-29T10:00:00Z"}""";
+        assertThatCode(() -> ContractValidator.assertConforms("GET", "/api/v1/me", new ApiResponse(200, JSON, staff)))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void rejectsAnUnknownValueForANullableEnumeration() {
+        String user = """
+                {"id":"6f1c1a52-58b5-4b4e-9d3f-0b0c4c1f8e11","email":"ines@example.com","firstName":"Inès",
+                 "role":"USER","plan":"GOLD","onboardingCompleted":true,"language":"fr",
+                 "createdAt":"2026-11-29T10:00:00Z"}""";
+        assertThatThrownBy(() -> ContractValidator.assertConforms("GET", "/api/v1/me", new ApiResponse(200, JSON, user)))
+                .hasMessageContaining("GOLD");
+    }
+
+    @Test
     void rejectsAMissingRequiredField() {
         String user = """
                 {"id":"6f1c1a52-58b5-4b4e-9d3f-0b0c4c1f8e11","firstName":"Inès","role":"USER","plan":"PREMIUM",

@@ -141,6 +141,11 @@ paths:
       responses:
         '302':
           description: Redirection vers Google.
+        '404':
+          description: '`NOT_FOUND` : la connexion Google n''est pas configurée sur cette instance.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 
   /api/v1/auth/password-reset:
     post:
@@ -1161,6 +1166,11 @@ components:
     Plan:
       type: string
       enum: [FREE, PREMIUM]
+    NullablePlan:
+      type: string
+      nullable: true
+      description: 'Variante nullable de `Plan` : en OpenAPI 3.0.3, `nullable` ne s''applique pas à une énumération référencée par `allOf` ; `null` doit figurer dans l''énumération.'
+      enum: [FREE, PREMIUM, null]
     Language:
       type: string
       enum: [fr, en]
@@ -1182,9 +1192,7 @@ components:
         firstName: { type: string }
         role: { $ref: '#/components/schemas/Role' }
         plan:
-          type: string
-          allOf: [{ $ref: '#/components/schemas/Plan' }]
-          nullable: true
+          $ref: '#/components/schemas/NullablePlan'
           description: Forfait de l'abonné ; `null` pour un compte CURATOR ou ADMIN.
         onboardingCompleted:
           type: boolean
@@ -1217,7 +1225,7 @@ components:
       type: object
       required: [token, newPassword]
       properties:
-        token: { type: string, minLength: 1, maxLength: 200 }
+        token: { type: string, format: password, minLength: 1, maxLength: 200 }
         newPassword: { $ref: '#/components/schemas/Password' }
 
     # ───── Profile ─────
@@ -1244,9 +1252,19 @@ components:
     ShoppingBehavior:
       type: string
       enum: [IMPULSE, PLANNED, SALES_ONLY, RARELY, WHEN_NEEDED]
+    NullableShoppingBehavior:
+      type: string
+      nullable: true
+      description: 'Variante nullable de `ShoppingBehavior` : en OpenAPI 3.0.3, `nullable` ne s''applique pas à une énumération référencée par `allOf` ; `null` doit figurer dans l''énumération.'
+      enum: [IMPULSE, PLANNED, SALES_ONLY, RARELY, WHEN_NEEDED, null]
     Frustration:
       type: string
       enum: [SIZE_INCONSISTENCY, TIME_SPENT, RETURNS, TOO_MANY_OPTIONS, QUALITY, NOTHING_FITS_STYLE]
+    NullableFrustration:
+      type: string
+      nullable: true
+      description: 'Variante nullable de `Frustration` : en OpenAPI 3.0.3, `nullable` ne s''applique pas à une énumération référencée par `allOf` ; `null` doit figurer dans l''énumération.'
+      enum: [SIZE_INCONSISTENCY, TIME_SPENT, RETURNS, TOO_MANY_OPTIONS, QUALITY, NOTHING_FITS_STYLE, null]
     Morphology:
       type: object
       required: [gender, heightCm, weightKg]
@@ -1349,13 +1367,9 @@ components:
           uniqueItems: true
           items: { type: string, minLength: 1, maxLength: 60 }
         behavior:
-          type: string
-          allOf: [{ $ref: '#/components/schemas/ShoppingBehavior' }]
-          nullable: true
+          $ref: '#/components/schemas/NullableShoppingBehavior'
         mainFrustration:
-          type: string
-          allOf: [{ $ref: '#/components/schemas/Frustration' }]
-          nullable: true
+          $ref: '#/components/schemas/NullableFrustration'
     Profile:
       type: object
       description: Profil de style ; une section par étape du quiz, `null` tant qu'elle n'est pas enregistrée.

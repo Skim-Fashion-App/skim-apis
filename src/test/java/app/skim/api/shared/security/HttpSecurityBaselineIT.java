@@ -118,6 +118,7 @@ class HttpSecurityBaselineIT extends IntegrationTest {
     void flywayCreatedTheSessionTables() {
         Integer count = jdbc.queryForObject("select count(*) from spring_session", Integer.class);
         assertThat(count).isNotNull();
-        assertThat(jdbc.queryForObject("select max(version) from flyway_schema_history", String.class)).isEqualTo("1");
+        assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where not success", Integer.class))
+                .isZero();
     }
 }

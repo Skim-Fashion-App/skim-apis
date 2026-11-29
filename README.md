@@ -51,8 +51,15 @@ docker compose up -d db
 | `SKIM_BACKOFFICE_APP_URL` | URL du back office | `http://localhost:5174` | obligatoire |
 | `SKIM_COOKIE_DOMAIN` | Domaine parent commun aux trois applications (ex. `skim.app`) | vide (hôte de l'API) | obligatoire |
 | `SKIM_SESSION_IDLE_TIMEOUT` | Expiration de la session après inactivité (ISO 8601) | `P14D` | `P14D` |
+| `SKIM_BOOTSTRAP_ADMIN_EMAIL` | Premier administrateur, créé sans mot de passe et invité par e-mail si aucun n'existe ([ADR 0009](docs/adr/0009-comptes-equipe-amorcage.md)) | vide | au premier déploiement |
+| `SKIM_BOOTSTRAP_ADMIN_FIRST_NAME` | Prénom de ce premier administrateur | `Admin` | facultatif |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Connexion avec Google ([ADR 0008](docs/adr/0008-connexion-google.md)) ; sans elles, la route Google renvoie 404 | vides | facultatives (secret) |
 
-En `prod`, l'API refuse de démarrer si une variable obligatoire manque, et nomme celles qui manquent. Aucun secret ne figure dans le dépôt. Les variables des modules suivants (Google, e-mail, administrateur initial) seront ajoutées avec eux.
+En `prod`, l'API refuse de démarrer si une variable obligatoire manque, et nomme celles qui manquent. Aucun secret ne figure dans le dépôt.
+
+**Envoi d'e-mails** : en `dev`, les e-mails (réinitialisation, invitation) sont écrits dans les journaux de l'API, lien compris. Aucun fournisseur n'est encore branché pour `prod` : l'API y refuse de démarrer tant qu'aucune implémentation de `EmailSender` n'existe ([ADR 0007](docs/adr/0007-mots-de-passe-reinitialisation-limitation.md)).
+
+**Google** : dans la console Google Cloud, l'URI de redirection autorisée est `https://<domaine de l'API>/api/v1/auth/oauth2/callback/google` (en local : `http://localhost:8080/api/v1/auth/oauth2/callback/google`).
 
 **Hébergement** : les trois applications doivent partager un même domaine enregistrable (`app.`, `admin.`, `api.`). Les domaines `*.vercel.app` ne conviennent pas : le cookie de session n'y serait pas envoyé ([ADR 0006](docs/adr/0006-sessions-csrf-cors.md)).
 
@@ -102,7 +109,7 @@ Pour qu'un échec bloque la fusion, rendre ces trois vérifications obligatoires
 | Étape | Contenu | État |
 | --- | --- | --- |
 | 0 | Socle : build, génération, Flyway, sécurité HTTP, Docker, CI, tests d'architecture et de contrat | fait |
-| 1 | `identity` | à faire |
+| 1 | `identity` : inscription, connexion, Google, déconnexion, réinitialisation, limitation, administrateur initial | fait |
 | 2 | `profile` | à faire |
 | 3 | `catalog` et données de démonstration | à faire |
 | 4 | `team` | à faire |

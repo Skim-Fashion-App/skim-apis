@@ -1,5 +1,6 @@
 package app.skim.api.shared.security;
 
+import app.skim.api.shared.HttpSecurityContributor;
 import app.skim.api.shared.SkimProperties;
 import java.time.Duration;
 import java.util.List;
@@ -10,7 +11,10 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.util.StringUtils;
 import org.springframework.web.cors.CorsConfiguration;
@@ -19,8 +23,8 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 /**
  * Sécurité HTTP (ADR 0006 et 0010) : session côté serveur, CSRF pour SPA, CORS explicite,
- * en-têtes de sécurité, erreurs au format Problem Details. Les règles d'accès propres à chaque
- * module sont ajoutées ici au fil des modules ; tout ce qui n'est pas explicitement ouvert est refusé.
+ * en-têtes de sécurité, erreurs au format Problem Details. Chaque module déclare l'accès à ses routes
+ * par un {@link HttpSecurityContributor} ; tout ce qui n'est déclaré par aucun module est refusé.
  */
 @Configuration(proxyBeanMethods = false)
 class SecurityConfiguration {
@@ -30,15 +34,23 @@ class SecurityConfiguration {
 
     @Bean
     SecurityFilterChain securityFilterChain(
-            HttpSecurity http, SkimProperties properties, ProblemSecurityHandlers problems) throws Exception {
+            HttpSecurity http,
+            SkimProperties properties,
+            ProblemSecurityHandlers problems,
+            CsrfTokenRepository csrfTokenRepository,
+            SecurityContextRepository securityContextRepository,
+            List<HttpSecurityContributor> contributors) throws Exception {
         http
-                .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**", "/openapi.yaml").permitAll()
-                        .requestMatchers("/error").permitAll()
-                        .requestMatchers("/api/v1/**").authenticated()
-                        .anyRequest().denyAll())
+                .authorizeHttpRequests(routes -> {
+                    routes.requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**", "/openapi.yaml")
+                            .permitAll();
+                    routes.requestMatchers("/error").permitAll();
+                    contributors.forEach(contributor -> contributor.authorize(routes));
+                    routes.anyRequest().denyAll();
+                })
+                .securityContext(context -> context.securityContextRepository(securityContextRepository))
                 .csrf(csrf -> csrf
-                        .csrfTokenRepository(csrfTokenRepository(properties.cookie()))
+                        .csrfTokenRepository(csrfTokenRepository)
                         .csrfTokenRequestHandler(new SpaCsrfTokenRequestHandler()))
                 .cors(Customizer.withDefaults())
                 .exceptionHandling(errors -> errors
@@ -53,11 +65,22 @@ class SecurityConfiguration {
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
                 .anonymous(Customizer.withDefaults());
+        for (HttpSecurityContributor contributor : contributors) {
+            contributor.configure(http);
+        }
         return http.build();
     }
 
+    /** Contexte de sécurité enregistré dans la session (Spring Session JDBC). */
+    @Bean
+    SecurityContextRepository securityContextRepository() {
+        return new HttpSessionSecurityContextRepository();
+    }
+
     /** Cookie {@code XSRF-TOKEN} lisible par le front, même domaine et mêmes attributs que la session. */
-    static CookieCsrfTokenRepository csrfTokenRepository(SkimProperties.Cookie cookie) {
+    @Bean
+    CsrfTokenRepository csrfTokenRepository(SkimProperties properties) {
+        SkimProperties.Cookie cookie = properties.cookie();
         CookieCsrfTokenRepository repository = CookieCsrfTokenRepository.withHttpOnlyFalse();
         repository.setCookieName(CSRF_COOKIE);
         repository.setHeaderName(CSRF_HEADER);

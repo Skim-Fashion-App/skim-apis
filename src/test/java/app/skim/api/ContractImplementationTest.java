@@ -22,7 +22,7 @@ class ContractImplementationTest {
 
     /** Interfaces du contrat non encore implémentées (ordre du plan : ADR 0004). */
     private static final Set<String> PENDING = Set.of(
-            "IdentityApi", "ProfileApi", "CatalogApi", "TeamApi", "CurationApi", "DropsApi");
+            "ProfileApi", "CatalogApi", "TeamApi", "CurationApi", "DropsApi");
 
     @Test
     void everyContractInterfaceIsImplementedOrExplicitlyPending() throws Exception {

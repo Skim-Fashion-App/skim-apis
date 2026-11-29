@@ -26,9 +26,14 @@ spring:
       enabled: true
   jackson:
     time-zone: UTC
+  threads:
+    virtual:
+      enabled: true
 
 server:
-  forward-headers-strategy: framework
+  # Tomcat (RemoteIpValve) ne croit X-Forwarded-For que s'il vient d'un proxy d'un réseau privé :
+  # un client ne peut donc pas falsifier son adresse pour contourner la limitation par IP.
+  forward-headers-strategy: native
   error:
     include-stacktrace: never
     include-message: never
@@ -61,3 +66,16 @@ skim:
     domain: ${SKIM_COOKIE_DOMAIN:}
     secure: true
     session-idle-timeout: ${SKIM_SESSION_IDLE_TIMEOUT:P14D}
+  identity:
+    reset-token-ttl: PT30M
+    invitation-ttl: PT72H
+    bootstrap-admin:
+      email: ${SKIM_BOOTSTRAP_ADMIN_EMAIL:}
+      first-name: ${SKIM_BOOTSTRAP_ADMIN_FIRST_NAME:Admin}
+    limits:
+      sign-in-per-email: { attempts: 5, period: PT15M }
+      sign-in-per-ip: { attempts: 30, period: PT15M }
+      sign-up-per-ip: { attempts: 10, period: PT1H }
+      reset-request-per-email: { attempts: 3, period: PT1H }
+      reset-request-per-ip: { attempts: 10, period: PT1H }
+      reset-confirmation-per-ip: { attempts: 10, period: PT1H }

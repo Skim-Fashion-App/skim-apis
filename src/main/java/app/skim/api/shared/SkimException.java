@@ -14,16 +14,23 @@ public class SkimException extends RuntimeException {
     private final ErrorCode code;
     private final HttpStatus status;
     private final Map<String, Object> properties;
+    private final Map<String, String> headers;
 
     public SkimException(ErrorCode code, HttpStatus status, String detail) {
         this(code, status, detail, Map.of());
     }
 
     public SkimException(ErrorCode code, HttpStatus status, String detail, Map<String, Object> properties) {
+        this(code, status, detail, properties, Map.of());
+    }
+
+    public SkimException(
+            ErrorCode code, HttpStatus status, String detail, Map<String, Object> properties, Map<String, String> headers) {
         super(detail);
         this.code = code;
         this.status = status;
         this.properties = Map.copyOf(new LinkedHashMap<>(properties));
+        this.headers = Map.copyOf(headers);
     }
 
     /** Ressource inexistante ou hors du périmètre de l'utilisateur : la réponse ne distingue pas les deux cas. */
@@ -45,5 +52,10 @@ public class SkimException extends RuntimeException {
 
     public Map<String, Object> properties() {
         return properties;
+    }
+
+    /** En-têtes de réponse (par exemple {@code Retry-After}). */
+    public Map<String, String> headers() {
+        return headers;
     }
 }

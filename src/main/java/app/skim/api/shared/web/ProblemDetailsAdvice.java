@@ -32,7 +32,9 @@ class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
     ResponseEntity<ProblemDetail> handleSkim(SkimException ex) {
         ProblemDetail problem = Problems.of(ex.status(), ex.code(), ex.getMessage());
         ex.properties().forEach(problem::setProperty);
-        return ResponseEntity.status(ex.status()).body(problem);
+        HttpHeaders headers = new HttpHeaders();
+        ex.headers().forEach(headers::add);
+        return ResponseEntity.status(ex.status()).headers(headers).body(problem);
     }
 
     @ExceptionHandler(Exception.class)

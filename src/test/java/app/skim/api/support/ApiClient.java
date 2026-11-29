@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ThreadLocalRandom;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -27,6 +28,7 @@ public final class ApiClient {
     private final String baseUrl;
     private final CookieManager cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
     private final HttpClient http;
+    private String clientIp = randomIp();
 
     ApiClient(String baseUrl) {
         this.baseUrl = baseUrl;
@@ -35,6 +37,28 @@ public final class ApiClient {
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .connectTimeout(Duration.ofSeconds(5))
                 .build();
+    }
+
+    /**
+     * Adresse IP vue par l'API (transmise par {@code X-Forwarded-For}, que Tomcat accepte du proxy local).
+     * Chaque client a la sienne par défaut, pour que les limites par IP d'un test n'affectent pas les autres.
+     */
+    public ApiClient fromIp(String ip) {
+        this.clientIp = ip;
+        return this;
+    }
+
+    public String ip() {
+        return clientIp;
+    }
+
+    /** Ajoute un cookie, par exemple pour rejouer un identifiant de session dérobé. */
+    public ApiClient withCookie(String name, String value) {
+        HttpCookie cookie = new HttpCookie(name, value);
+        cookie.setPath("/");
+        cookie.setVersion(0);
+        cookies.getCookieStore().add(URI.create(baseUrl), cookie);
+        return this;
     }
 
     public Call get(String path) {
@@ -62,6 +86,11 @@ public final class ApiClient {
                 .filter(c -> c.getName().equals(name))
                 .map(HttpCookie::getValue)
                 .findFirst();
+    }
+
+    private static String randomIp() {
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+        return "198.51." + random.nextInt(0, 256) + "." + random.nextInt(1, 255);
     }
 
     /** Requête en cours de construction. */
@@ -108,6 +137,7 @@ public final class ApiClient {
                             ? HttpRequest.BodyPublishers.noBody()
                             : HttpRequest.BodyPublishers.ofString(body));
             headers.putIfAbsent("Accept", "application/json, application/problem+json");
+            headers.putIfAbsent("X-Forwarded-For", clientIp);
             boolean write = !(method.equals("GET") || method.equals("HEAD") || method.equals("OPTIONS"));
             if (write && csrf) {
                 cookie("XSRF-TOKEN").ifPresent(token -> headers.put("X-XSRF-TOKEN", token));
