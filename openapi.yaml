@@ -918,6 +918,35 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
 
+  /api/v1/admin/staff:
+    post:
+      tags: [Team]
+      operationId: createStaffMember
+      summary: Crée un compte curateur ou administrateur et lui envoie une invitation
+      description: |
+        Le compte est créé sans mot de passe. L'invitation contient un jeton à usage unique
+        (même mécanisme que la réinitialisation, valable 72 heures) qui permet de définir le mot de passe
+        via `POST /api/v1/auth/password-reset/confirmation`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateStaffMemberRequest' }
+      responses:
+        '201':
+          description: Compte créé, invitation envoyée.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StaffMember' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: '`EMAIL_ALREADY_USED`'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
   /api/v1/admin/curators:
     get:
       tags: [Team]
@@ -1799,3 +1828,23 @@ components:
             items:
               type: array
               items: { $ref: '#/components/schemas/CuratorSummary' }
+    StaffRole:
+      type: string
+      enum: [CURATOR, ADMIN]
+    CreateStaffMemberRequest:
+      type: object
+      required: [email, firstName, role]
+      properties:
+        email: { $ref: '#/components/schemas/Email' }
+        firstName: { type: string, minLength: 1, maxLength: 60 }
+        role: { $ref: '#/components/schemas/StaffRole' }
+        language: { $ref: '#/components/schemas/Language' }
+    StaffMember:
+      type: object
+      required: [id, email, firstName, role, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        email: { $ref: '#/components/schemas/Email' }
+        firstName: { type: string }
+        role: { $ref: '#/components/schemas/StaffRole' }
+        createdAt: { type: string, format: date-time }
