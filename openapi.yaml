@@ -1249,21 +1249,15 @@ components:
     Barrier:
       type: string
       enum: [PRICE, FIT_UNCERTAINTY, NO_TIME, TOO_MUCH_CHOICE, RETURNS_HASSLE, SUSTAINABILITY, UNSURE_OF_STYLE]
-    ShoppingBehavior:
-      type: string
-      enum: [IMPULSE, PLANNED, SALES_ONLY, RARELY, WHEN_NEEDED]
     NullableShoppingBehavior:
       type: string
       nullable: true
-      description: 'Variante nullable de `ShoppingBehavior` : en OpenAPI 3.0.3, `nullable` ne s''applique pas à une énumération référencée par `allOf` ; `null` doit figurer dans l''énumération.'
+      description: 'Énumération nullable : en OpenAPI 3.0.3, `null` doit figurer dans l''énumération.'
       enum: [IMPULSE, PLANNED, SALES_ONLY, RARELY, WHEN_NEEDED, null]
-    Frustration:
-      type: string
-      enum: [SIZE_INCONSISTENCY, TIME_SPENT, RETURNS, TOO_MANY_OPTIONS, QUALITY, NOTHING_FITS_STYLE]
     NullableFrustration:
       type: string
       nullable: true
-      description: 'Variante nullable de `Frustration` : en OpenAPI 3.0.3, `nullable` ne s''applique pas à une énumération référencée par `allOf` ; `null` doit figurer dans l''énumération.'
+      description: 'Énumération nullable : en OpenAPI 3.0.3, `null` doit figurer dans l''énumération.'
       enum: [SIZE_INCONSISTENCY, TIME_SPENT, RETURNS, TOO_MANY_OPTIONS, QUALITY, NOTHING_FITS_STYLE, null]
     Morphology:
       type: object

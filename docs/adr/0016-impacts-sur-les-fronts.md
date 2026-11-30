@@ -32,3 +32,14 @@ Les types des fronts étaient un brouillon du contrat. Les écarts volontaires s
 ## Hébergement
 
 Domaine personnalisé obligatoire, commun aux trois applications (ADR 0006).
+
+## Compléments découverts à l'implémentation (2026-11-30)
+
+| Front | Changement |
+| --- | --- |
+| Les deux | Le premier `GET` (par exemple `GET /api/v1/me`, qui répond 401 sans session) dépose déjà le cookie `XSRF-TOKEN`. |
+| Les deux | Les énumérations nullables ont leur propre type (`NullablePlan`, `NullableShoppingBehavior`, `NullableFrustration`) ; les sections du profil sont typées `… \| null`, y compris dans les corps des `PUT` (envoyer un objet, jamais `null`). |
+| Les deux | Un champ facultatif sans valeur est **absent** de la réponse (par exemple une catégorie sans budget), alors qu'un champ obligatoire et nullable vaut `null`. |
+| Back office | Page `/auth/reset?token=…` : le lien d'invitation d'un nouveau membre de l'équipe et le lien de réinitialisation d'un membre de l'équipe y mènent. |
+| Back office | L'état de la semaine d'un abonné est `DRAFT` dès qu'un brouillon est ouvert, même après une publication dans la semaine. |
+| Client | Une fiche article non visible pour le profil (article homme pour un profil femme…) renvoie 404. |

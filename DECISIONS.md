@@ -21,6 +21,7 @@ Les décisions structurantes sont consignées sous forme d'ADR dans [`docs/adr/`
 | [0014](docs/adr/0014-curation.md) | Curation : conflits, disponibilité et publication |
 | [0015](docs/adr/0015-donnees-de-demonstration.md) | Données de démonstration (profil `dev`) |
 | [0016](docs/adr/0016-impacts-sur-les-fronts.md) | Changements à prévoir dans les deux fronts |
+| [0017](docs/adr/0017-vues-du-contrat-et-dependances.md) | Vues du contrat partagées entre modules, dépendances finales |
 
 ## Décisions mineures
 

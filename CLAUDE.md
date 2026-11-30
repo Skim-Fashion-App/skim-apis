@@ -33,7 +33,9 @@ Si `dockerd` ne tourne pas dans un conteneur de développement : `nohup dockerd 
 
 - Paquets : `identity`, `profile`, `catalog`, `drops`, `curation`, `team`, `shared`, sous `app.skim.api`.
 - L'API interne d'un module = les types publics de son paquet racine. Tout le reste (entités, dépôts, services internes, contrôleurs) va dans des sous-paquets (`internal`, `web`…).
-- Les dépendances autorisées sont déclarées dans chaque `package-info.java` ; `ModularityTest` les fait respecter. Ne pas élargir une dépendance sans le justifier dans un ADR.
+- Les dépendances autorisées sont déclarées dans chaque `package-info.java` ; `ModularityTest` les fait respecter. Ne pas élargir une dépendance sans le justifier dans un ADR. Graphe actuel : ADR 0017.
+- `identity :: admin` (lectures avec e-mail) est réservé au module `team`. Ne jamais l'ajouter aux dépendances d'un autre module.
+- Vues du contrat partagées : `CurrentUserViews`, `ProfileQueries.contractView`, `ProductViews` (ADR 0017) ; réutiliser `ProductViews` pour toute règle de taille ou de disponibilité.
 - Les entités JPA ne sortent jamais d'un module ; les DTO générés ne servent qu'à la couche web. Entre modules : identifiants et `record` immuables.
 - Un module ne lit ni n'écrit les tables d'un autre.
 - Logique métier dans les services, jamais dans les contrôleurs ni dans les entités.
@@ -54,11 +56,16 @@ Si `dockerd` ne tourne pas dans un conteneur de développement : `nohup dockerd 
 - Chaque route a des tests d'intégration (`*IT`, base réelle) qui passent par `ApiClient` : chaque réponse est validée contre le contrat. `outsideContract()` est réservé aux routes absentes du contrat (actuator, préflight CORS).
 - Tests de sécurité obligatoires pour chaque module concerné : accès aux données d'autrui (même avec l'identifiant), abonné non attribué, absence d'e-mail dans les réponses de curation, refus sans session et sans CSRF, compte gratuit et drops.
 - Un test crée ses propres données ; il ne dépend pas des données de démonstration (`db/dev`).
+- Outils (`src/test/java/app/skim/api/support`) : `newSubscriber`, `newOnboardedSubscriber(nom, Quiz)`, `newStaff(rôle, nom)` (invitation acceptée par l'API), `makePremium`, `assignCurator`, `curationWorld()` (admin, Léa, Sacha, Inès Premium attribuée à Léa), `products()` (articles importés par `CatalogImport`, isolés par un mot unique : filtrer avec `q=<token>`), `emails` (e-mails envoyés, `awaitEmail`).
+- Chaque client de test a sa propre adresse IP (`X-Forwarded-For`) : les limites par IP d'un test n'affectent pas les autres ; `fromIp(…)` pour tester une limite.
+- Un test qui passe du premier coup doit être mis en doute : vérifier qu'il échoue quand la règle est violée (c'est ainsi qu'ont été validés le test d'architecture et le validateur de contrat).
 
 ## Base de données
 
 - Migrations Flyway versionnées dans `src/main/resources/db/migration` (`V<n>__description.sql`), jamais modifiées une fois poussées.
-- Données de démonstration uniquement dans `db/dev` (rappel `afterMigrate`, idempotent), chargé par le seul profil `dev` (ADR 0015).
+- Données de démonstration uniquement dans `db/dev` (rappel `afterMigrate`, idempotent), chargé par le seul profil `dev` (ADR 0015). Ce fichier est **généré** : modifier `scripts/dev-seed/generate.mts` ou `extensions.mts`, puis relancer `npx --yes tsx@4.21.0 scripts/dev-seed/generate.mts ../skim-mvp ../skim-backoffice-mvp`.
+- Un drop publié est immuable jusque dans la base (déclencheurs) : pour semer un drop publié, l'insérer en brouillon, ajouter ses articles, puis le publier.
+- `JdbcClient` et SQL explicite pour `profile`, `catalog`, `drops`, `team` ; JPA pour `identity` (ADR 0017). Hibernate 7 ne sait pas encore convertir le jsonb avec Jackson 3.
 - `spring.jpa.hibernate.ddl-auto=validate` : le schéma vient de Flyway, jamais d'Hibernate.
 
 ## Langue
