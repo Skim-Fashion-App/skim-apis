@@ -115,6 +115,17 @@ public abstract class IntegrationTest {
         assertThat(response.status()).as(response.body()).isEqualTo(200);
     }
 
+    /** Situation de curation complète (voir {@link CurationWorld}). */
+    protected CurationWorld curationWorld() {
+        TestUser admin = newStaff(app.skim.api.identity.UserRole.ADMIN, "Cedric");
+        TestUser lea = newStaff(app.skim.api.identity.UserRole.CURATOR, "Lea");
+        TestUser sacha = newStaff(app.skim.api.identity.UserRole.CURATOR, "Sacha");
+        TestUser ines = newOnboardedSubscriber("Ines", CurationWorld.inesQuiz());
+        makePremium(admin, ines);
+        assignCurator(admin, ines, lea);
+        return new CurationWorld(admin, lea, sacha, ines, products());
+    }
+
     /** Adresse unique par test : les tests ne dépendent pas des données des autres. */
     protected static String uniqueEmail(String prefix) {
         return prefix + "-" + UUID.randomUUID().toString().substring(0, 8) + "@example.com";

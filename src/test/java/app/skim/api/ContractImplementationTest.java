@@ -21,8 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 class ContractImplementationTest {
 
     /** Interfaces du contrat non encore implémentées (ordre du plan : ADR 0004). */
-    private static final Set<String> PENDING = Set.of(
-            "CurationApi", "DropsApi");
+    private static final Set<String> PENDING = Set.of();
 
     @Test
     void everyContractInterfaceIsImplementedOrExplicitlyPending() throws Exception {
@@ -37,8 +36,8 @@ class ContractImplementationTest {
                     .forEach(i -> implemented.add(i.getSimpleName()));
         }
 
-        assertThat(contract).as("interfaces générées").isNotEmpty().containsAll(PENDING);
-        assertThat(implemented).as("interfaces implémentées encore marquées en attente").doesNotContainAnyElementsOf(PENDING);
+        assertThat(contract).as("interfaces générées").hasSize(6).containsAll(PENDING);
+        assertThat(implemented).as("interfaces implémentées encore marquées en attente").noneMatch(PENDING::contains);
         assertThat(contract).as("interfaces ni implémentées ni en attente")
                 .allMatch(name -> implemented.contains(name) || PENDING.contains(name));
     }
