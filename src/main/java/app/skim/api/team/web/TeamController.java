@@ -1,0 +1,89 @@
+package app.skim.api.team.web;
+
+import app.skim.api.identity.CurrentUserProvider;
+import app.skim.api.identity.Language;
+import app.skim.api.identity.Plan;
+import app.skim.api.identity.UserRole;
+import app.skim.api.identity.admin.PlanFilter;
+import app.skim.api.identity.admin.StaffAccount;
+import app.skim.api.shared.PageResult;
+import app.skim.api.shared.SkimException;
+import app.skim.api.team.internal.TeamService;
+import app.skim.contract.api.TeamApi;
+import app.skim.contract.model.AssignCuratorRequest;
+import app.skim.contract.model.CreateStaffMemberRequest;
+import app.skim.contract.model.CuratorSummary;
+import app.skim.contract.model.CuratorSummaryPage;
+import app.skim.contract.model.StaffMember;
+import app.skim.contract.model.StaffRole;
+import app.skim.contract.model.SubscriberForAdmin;
+import app.skim.contract.model.SubscriberForAdminPage;
+import app.skim.contract.model.UpdateSubscriptionRequest;
+import app.skim.contract.model.WeekProgress;
+import java.time.ZoneOffset;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Administration de l'équipe et des abonnés (tag {@code Team}), réservée aux administrateurs. */
+@RestController
+class TeamController implements TeamApi {
+
+    private final TeamService team;
+    private final CurrentUserProvider currentUser;
+
+    TeamController(TeamService team, CurrentUserProvider currentUser) {
+        this.team = team;
+        this.currentUser = currentUser;
+    }
+
+    @Override
+    public ResponseEntity<SubscriberForAdminPage> listSubscribersForAdmin(
+            String q, String plan, UUID curatorId, Boolean unassigned, Integer page, Integer size) {
+        PlanFilter filter = null;
+        if (plan != null) {
+            try {
+                filter = PlanFilter.valueOf(plan);
+            } catch (IllegalArgumentException e) {
+                throw SkimException.invalidField("plan", "Valeur inconnue : " + plan);
+            }
+        }
+        PageResult<SubscriberForAdmin> result = team.subscribers(q, filter, curatorId, unassigned, page, size).map(TeamController::toDto);
+        return ResponseEntity.ok(new SubscriberForAdminPage(result.total(), result.page(), result.size(), result.items()));
+    }
+
+    @Override
+    public ResponseEntity<SubscriberForAdmin> updateSubscription(UUID subscriberId, UpdateSubscriptionRequest body) {
+        return ResponseEntity.ok(toDto(team.changeSubscription(currentUser.require(), subscriberId,
+                Plan.valueOf(body.getPlan().getValue()), body.getIsTester())));
+    }
+
+    @Override
+    public ResponseEntity<SubscriberForAdmin> assignCurator(UUID subscriberId, AssignCuratorRequest body) {
+        return ResponseEntity.ok(toDto(team.assignCurator(currentUser.require(), subscriberId, body.getCuratorId())));
+    }
+
+    @Override
+    public ResponseEntity<StaffMember> createStaffMember(CreateStaffMemberRequest body) {
+        Language language = body.getLanguage() == null ? Language.FR : Language.fromCode(body.getLanguage().getValue());
+        StaffAccount created = team.createStaffMember(body.getEmail(), body.getFirstName(),
+                UserRole.valueOf(body.getRole().getValue()), language);
+        return ResponseEntity.status(HttpStatus.CREATED).body(new StaffMember(created.id(), created.email(),
+                created.firstName(), StaffRole.fromValue(created.role().name()), created.createdAt().atOffset(ZoneOffset.UTC)));
+    }
+
+    @Override
+    public ResponseEntity<CuratorSummaryPage> listCurators(Integer page, Integer size) {
+        PageResult<CuratorSummary> result = team.curators(page, size).map(load -> new CuratorSummary(
+                load.curator().id(), load.curator().firstName(), load.curator().email(), load.subscriberCount(),
+                new WeekProgress(load.todo(), load.draft(), load.published())));
+        return ResponseEntity.ok(new CuratorSummaryPage(result.total(), result.page(), result.size(), result.items()));
+    }
+
+    private static SubscriberForAdmin toDto(TeamService.AdminSubscriber s) {
+        return new SubscriberForAdmin(s.account().id(), s.account().firstName(), s.account().email(),
+                app.skim.contract.model.Plan.fromValue(s.account().plan().name()), s.account().tester(),
+                s.account().createdAt().atOffset(ZoneOffset.UTC), s.account().onboardingCompleted(), s.curatorId(), s.curatorName());
+    }
+}

@@ -101,6 +101,20 @@ public abstract class IntegrationTest {
         return new TestUser(client, id, email, firstName);
     }
 
+    /** Passage en Premium par un administrateur, comme le prévoit cette itération (ADR 0005). */
+    protected void makePremium(TestUser admin, TestUser subscriber) {
+        ApiResponse response = admin.client().put("/api/v1/admin/subscribers/" + subscriber.id() + "/subscription")
+                .json(Map.of("plan", "PREMIUM", "isTester", false)).send();
+        assertThat(response.status()).as(response.body()).isEqualTo(200);
+    }
+
+    protected void assignCurator(TestUser admin, TestUser subscriber, TestUser curator) {
+        Map<String, Object> body = new java.util.HashMap<>();
+        body.put("curatorId", curator == null ? null : curator.id());
+        ApiResponse response = admin.client().put("/api/v1/admin/subscribers/" + subscriber.id() + "/curator").json(body).send();
+        assertThat(response.status()).as(response.body()).isEqualTo(200);
+    }
+
     /** Adresse unique par test : les tests ne dépendent pas des données des autres. */
     protected static String uniqueEmail(String prefix) {
         return prefix + "-" + UUID.randomUUID().toString().substring(0, 8) + "@example.com";

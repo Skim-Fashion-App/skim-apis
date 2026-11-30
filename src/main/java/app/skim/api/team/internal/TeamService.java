@@ -1,0 +1,178 @@
+package app.skim.api.team.internal;
+
+import app.skim.api.drops.DropQueries;
+import app.skim.api.drops.WeekStatus;
+import app.skim.api.identity.AccountDirectory;
+import app.skim.api.identity.AccountSummary;
+import app.skim.api.identity.Language;
+import app.skim.api.identity.Plan;
+import app.skim.api.identity.SessionUser;
+import app.skim.api.identity.UserRole;
+import app.skim.api.identity.admin.AccountAdministration;
+import app.skim.api.identity.admin.PlanFilter;
+import app.skim.api.identity.admin.StaffAccount;
+import app.skim.api.identity.admin.SubscriberAccount;
+import app.skim.api.identity.admin.SubscriberCriteria;
+import app.skim.api.shared.PageResult;
+import app.skim.api.shared.SkimException;
+import app.skim.api.shared.Weeks;
+import app.skim.api.team.CuratorScope;
+import app.skim.contract.model.ErrorCode;
+import java.time.Clock;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Équipe (ADR 0009, 0010) : attributions, forfait attribué par l'administrateur, comptes de l'équipe, périmètre. */
+@Service
+public class TeamService implements CuratorScope {
+
+    /** Abonné vu par l'administration, avec son curateur. */
+    public record AdminSubscriber(SubscriberAccount account, UUID curatorId, String curatorName) {}
+
+    /** Curateur, sa charge et l'avancement des drops de la semaine de ses abonnés. */
+    public record CuratorLoad(StaffAccount curator, int subscriberCount, int todo, int draft, int published) {}
+
+    private final AssignmentStore assignments;
+    private final AccountDirectory directory;
+    private final AccountAdministration administration;
+    private final DropQueries drops;
+    private final Clock clock;
+
+    TeamService(AssignmentStore assignments, AccountDirectory directory, AccountAdministration administration,
+            DropQueries drops, Clock clock) {
+        this.assignments = assignments;
+        this.directory = directory;
+        this.administration = administration;
+        this.drops = drops;
+        this.clock = clock;
+    }
+
+    // ───── Périmètre ─────
+
+    @Override
+    @Transactional(readOnly = true)
+    public void requireAccessible(SessionUser actor, UUID subscriberId) {
+        boolean premium = directory.find(subscriberId).map(AccountSummary::isPremiumSubscriber).orElse(false);
+        boolean inScope = actor.role() == UserRole.ADMIN
+                || (actor.role() == UserRole.CURATOR && assignments.curatorOf(subscriberId).filter(actor.id()::equals).isPresent());
+        if (!premium || !inScope) {
+            throw SkimException.notFound();
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<UUID> accessibleSubscribers(SessionUser actor) {
+        return switch (actor.role()) {
+            case ADMIN -> directory.premiumSubscriberIds();
+            case CURATOR -> {
+                List<UUID> assigned = assignments.subscribersOf(actor.id());
+                Map<UUID, AccountSummary> accounts = directory.findAll(assigned);
+                yield assigned.stream().filter(id -> accounts.containsKey(id) && accounts.get(id).isPremiumSubscriber()).toList();
+            }
+            case USER -> List.of();
+        };
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<UUID> curatorOf(UUID subscriberId) {
+        return assignments.curatorOf(subscriberId);
+    }
+
+    // ───── Administration ─────
+
+    @Transactional(readOnly = true)
+    public PageResult<AdminSubscriber> subscribers(String q, PlanFilter plan, UUID curatorId, Boolean unassigned, int page, int size) {
+        Set<UUID> only = null;
+        Set<UUID> excluded = Set.of();
+        PlanFilter effectivePlan = plan;
+        if (curatorId != null) {
+            only = new HashSet<>(assignments.subscribersOf(curatorId));
+        }
+        if (Boolean.TRUE.equals(unassigned)) {
+            excluded = new HashSet<>(assignments.assignedSubscribers());
+            if (effectivePlan == null) {
+                // « Non attribués » ne concerne que les abonnés Premium : un compte gratuit n'a pas de curateur.
+                only = only == null ? new HashSet<>(directory.premiumSubscriberIds()) : only;
+            }
+        }
+        PageResult<SubscriberAccount> accounts = administration.searchSubscribers(
+                new SubscriberCriteria(q, effectivePlan, only, excluded), page, size);
+        return withCurators(accounts);
+    }
+
+    @Transactional
+    public AdminSubscriber changeSubscription(SessionUser admin, UUID subscriberId, Plan plan, boolean tester) {
+        if (tester && plan != Plan.PREMIUM) {
+            throw SkimException.invalidField("isTester", "Le statut de testeur suppose le forfait Premium.");
+        }
+        SubscriberAccount account = administration.changeSubscription(subscriberId, plan, tester);
+        if (plan == Plan.FREE) {
+            // Un abonné gratuit n'a pas de curateur ; son brouillon éventuel est conservé (ADR 0005).
+            assignments.unassign(subscriberId, admin.id(), clock.instant());
+        }
+        return adminSubscriber(account);
+    }
+
+    @Transactional
+    public AdminSubscriber assignCurator(SessionUser admin, UUID subscriberId, UUID curatorId) {
+        SubscriberAccount account = administration.subscriber(subscriberId)
+                .filter(a -> a.plan() == Plan.PREMIUM)
+                .orElseThrow(SkimException::notFound);
+        if (curatorId == null) {
+            assignments.unassign(subscriberId, admin.id(), clock.instant());
+        } else {
+            boolean isCurator = directory.find(curatorId).map(a -> a.role() == UserRole.CURATOR).orElse(false);
+            if (!isCurator) {
+                throw new SkimException(ErrorCode.INVALID_CURATOR, HttpStatus.BAD_REQUEST, "Ce compte n'est pas un curateur.");
+            }
+            assignments.assign(subscriberId, curatorId, admin.id(), clock.instant());
+        }
+        return adminSubscriber(account);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResult<CuratorLoad> curators(int page, int size) {
+        PageResult<StaffAccount> curators = administration.staff(UserRole.CURATOR, page, size);
+        return curators.map(curator -> {
+            List<UUID> subscribers = accessibleSubscribers(
+                    new SessionUser(curator.id(), UserRole.CURATOR, null, Language.FR, false));
+            Map<UUID, WeekStatus> week = drops.weekStatus(subscribers, Weeks.weekOf(clock.instant()));
+            int todo = 0, draft = 0, published = 0;
+            for (WeekStatus status : week.values()) {
+                switch (status.state()) {
+                    case TODO -> todo++;
+                    case DRAFT -> draft++;
+                    case PUBLISHED -> published++;
+                }
+            }
+            return new CuratorLoad(curator, subscribers.size(), todo, draft, published);
+        });
+    }
+
+    public StaffAccount createStaffMember(String email, String firstName, UserRole role, Language language) {
+        return administration.createStaffMember(email, firstName, role, language);
+    }
+
+    private AdminSubscriber adminSubscriber(SubscriberAccount account) {
+        return withCurators(new PageResult<>(List.of(administration.subscriber(account.id()).orElseThrow()), 1, 0, 1))
+                .items().getFirst();
+    }
+
+    private PageResult<AdminSubscriber> withCurators(PageResult<SubscriberAccount> accounts) {
+        Map<UUID, UUID> curators = assignments.curatorsOf(accounts.items().stream().map(SubscriberAccount::id).toList());
+        Map<UUID, AccountSummary> names = directory.findAll(new HashSet<>(curators.values()));
+        return accounts.map(a -> {
+            UUID curatorId = curators.get(a.id());
+            return new AdminSubscriber(a, curatorId, curatorId == null ? null : names.get(curatorId).firstName());
+        });
+    }
+}
