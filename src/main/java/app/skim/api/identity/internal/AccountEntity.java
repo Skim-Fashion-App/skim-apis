@@ -91,6 +91,25 @@ public class AccountEntity {
         this.updatedAt = now;
     }
 
+    void completeOnboarding(Instant now) {
+        this.onboardingCompleted = true;
+        this.updatedAt = now;
+    }
+
+    void changeLanguage(Language language, Instant now) {
+        this.language = Objects.requireNonNull(language);
+        this.updatedAt = now;
+    }
+
+    void changeSubscription(Plan plan, boolean tester, Instant now) {
+        if (role.isStaff()) {
+            throw new IllegalStateException("Un compte de l'équipe n'a pas de forfait");
+        }
+        this.plan = Objects.requireNonNull(plan);
+        this.tester = tester && plan == Plan.PREMIUM;
+        this.updatedAt = now;
+    }
+
     SessionUser toSessionUser() {
         return new SessionUser(id, role, plan, language, onboardingCompleted);
     }

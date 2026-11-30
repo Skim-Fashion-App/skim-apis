@@ -42,6 +42,12 @@ public class SkimException extends RuntimeException {
         return new SkimException(ErrorCode.INVALID_INPUT, HttpStatus.BAD_REQUEST, detail);
     }
 
+    /** Refus d'une règle métier portant sur un champ : même format que les erreurs de validation. */
+    public static SkimException invalidField(String field, String message) {
+        return new SkimException(ErrorCode.INVALID_INPUT, HttpStatus.BAD_REQUEST, "Requête invalide.",
+                Map.of("fieldErrors", java.util.List.of(Map.of("field", field, "message", message))));
+    }
+
     public ErrorCode code() {
         return code;
     }

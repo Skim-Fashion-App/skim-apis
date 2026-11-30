@@ -1,6 +1,7 @@
 package app.skim.api.identity.web;
 
 import app.skim.api.identity.CurrentUserProvider;
+import app.skim.api.identity.CurrentUserViews;
 import app.skim.api.identity.Language;
 import app.skim.api.identity.internal.AccountEntity;
 import app.skim.api.identity.internal.AccountService;
@@ -13,13 +14,10 @@ import app.skim.contract.model.CurrentUser;
 import app.skim.contract.model.ErrorCode;
 import app.skim.contract.model.PasswordResetConfirmation;
 import app.skim.contract.model.PasswordResetRequest;
-import app.skim.contract.model.NullablePlan;
-import app.skim.contract.model.Role;
 import app.skim.contract.model.SignInRequest;
 import app.skim.contract.model.SignUpRequest;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import java.time.ZoneOffset;
 import java.util.Locale;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -36,6 +34,7 @@ class IdentityController implements IdentityApi {
     private final AccountService accounts;
     private final SessionService sessions;
     private final CurrentUserProvider currentUser;
+    private final CurrentUserViews views;
     private final AttemptLimiter limiter;
     private final IdentityProperties.Limits limits;
     private final HttpServletRequest request;
@@ -45,6 +44,7 @@ class IdentityController implements IdentityApi {
             AccountService accounts,
             SessionService sessions,
             CurrentUserProvider currentUser,
+            CurrentUserViews views,
             AttemptLimiter limiter,
             IdentityProperties properties,
             HttpServletRequest request,
@@ -52,6 +52,7 @@ class IdentityController implements IdentityApi {
         this.accounts = accounts;
         this.sessions = sessions;
         this.currentUser = currentUser;
+        this.views = views;
         this.limiter = limiter;
         this.limits = properties.limits();
         this.request = request;
@@ -126,16 +127,7 @@ class IdentityController implements IdentityApi {
         return request.getRemoteAddr();
     }
 
-    static CurrentUser toDto(AccountEntity account) {
-        boolean subscriber = !account.role().isStaff();
-        return new CurrentUser(
-                account.id(),
-                account.email(),
-                account.firstName(),
-                Role.fromValue(account.role().name()),
-                subscriber ? NullablePlan.fromValue(account.plan().name()) : null,
-                subscriber ? account.onboardingCompleted() : null,
-                app.skim.contract.model.Language.fromValue(account.language().code()),
-                account.createdAt().atOffset(ZoneOffset.UTC));
+    private CurrentUser toDto(AccountEntity account) {
+        return views.currentUser(account.id());
     }
 }

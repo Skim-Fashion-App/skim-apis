@@ -187,7 +187,7 @@
                 <documentationProvider>none</documentationProvider>
                 <annotationLibrary>none</annotationLibrary>
                 <useResponseEntity>true</useResponseEntity>
-                <generateJsonIncludeAnnotations>false</generateJsonIncludeAnnotations>
+                <generateJsonIncludeAnnotations>true</generateJsonIncludeAnnotations>
                 <generateJsonSetterNullsAnnotations>false</generateJsonSetterNullsAnnotations>
                 <sourceFolder>src/main/java</sourceFolder>
                 <hideGenerationTimestamp>true</hideGenerationTimestamp>
