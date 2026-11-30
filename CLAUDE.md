@@ -23,10 +23,11 @@ Si `dockerd` ne tourne pas dans un conteneur de développement : `nohup dockerd 
 4. En implémentant un tag, le retirer de `PENDING` dans `ContractImplementationTest`.
 5. Conventions (ADR 0003) : `/api/v1`, UUID, centimes entiers, dates UTC, `weekOf` en `date`, pagination `page`/`size` → `{items,total,page,size}`, erreurs Problem Details avec `code` (énumération `ErrorCode` du contrat).
 6. Champs nullables (OpenAPI 3.0.3, où `nullable` ne vaut que pour le `type` du même schéma) :
-   - objet référencé : `type: object` + `allOf: [{ $ref }]` + `nullable: true` ;
+   - objet : `nullable: true` sur le composant lui-même, référencé directement par `$ref` (avec `allOf`, la fusion des combinateurs par le validateur perd le `nullable`) ;
    - énumération : une variante `Nullable<Nom>` avec `nullable: true` et `null` **dans** l'énumération (`allOf` + `nullable` y serait refusé par le validateur, à juste titre) ;
    - type simple : `type` + `nullable: true`.
    Tester toute nouvelle forme dans `ContractValidatorTest`.
+7. Le validateur refuse toute propriété absente du contrat : c'est ce qui garantit qu'aucun champ (un e-mail, par exemple) ne fuit dans une réponse. Ne jamais l'assouplir.
 
 ## Modules (ADR 0004)
 

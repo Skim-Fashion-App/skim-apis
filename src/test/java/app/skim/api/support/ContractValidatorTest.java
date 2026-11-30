@@ -43,6 +43,28 @@ class ContractValidatorTest {
     }
 
     @Test
+    void rejectsAPropertyAbsentFromTheContract() {
+        String user = """
+                {"id":"6f1c1a52-58b5-4b4e-9d3f-0b0c4c1f8e11","email":"ines@example.com","firstName":"Inès",
+                 "role":"USER","plan":"FREE","onboardingCompleted":true,"language":"fr",
+                 "createdAt":"2026-11-29T10:00:00Z","passwordHash":"{bcrypt}..."}""";
+        assertThatThrownBy(() -> ContractValidator.assertConforms("GET", "/api/v1/me", new ApiResponse(200, JSON, user)))
+                .hasMessageContaining("passwordHash");
+    }
+
+    @Test
+    void acceptsANullProfileSectionAndRejectsAnIncompleteOne() {
+        String empty = """
+                {"onboardingStep":0,"morphology":null,"sizes":null,"dealBreakers":null,"tastes":null,
+                 "lifestyle":null,"budget":null,"brands":null}""";
+        assertThatCode(() -> ContractValidator.assertConforms("GET", "/api/v1/me/profile", new ApiResponse(200, JSON, empty)))
+                .doesNotThrowAnyException();
+        String incomplete = empty.replace("\"morphology\":null", "\"morphology\":{\"gender\":\"FEMALE\"}");
+        assertThatThrownBy(() -> ContractValidator.assertConforms("GET", "/api/v1/me/profile", new ApiResponse(200, JSON, incomplete)))
+                .hasMessageContaining("heightCm");
+    }
+
+    @Test
     void rejectsAMissingRequiredField() {
         String user = """
                 {"id":"6f1c1a52-58b5-4b4e-9d3f-0b0c4c1f8e11","firstName":"Inès","role":"USER","plan":"PREMIUM",

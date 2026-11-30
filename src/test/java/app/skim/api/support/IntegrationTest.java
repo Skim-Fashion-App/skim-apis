@@ -33,6 +33,14 @@ public abstract class IntegrationTest {
     @Autowired
     private AccountService accountService;
 
+    @Autowired
+    private app.skim.api.catalog.CatalogImport catalogImport;
+
+    /** Nouveau lot d'articles de test, isolé par un mot unique. */
+    protected Products products() {
+        return new Products(catalogImport);
+    }
+
     protected static final String PASSWORD = "correct-horse-battery";
 
     @TestConfiguration(proxyBeanMethods = false)

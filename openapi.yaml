@@ -1267,6 +1267,7 @@ components:
       enum: [SIZE_INCONSISTENCY, TIME_SPENT, RETURNS, TOO_MANY_OPTIONS, QUALITY, NOTHING_FITS_STYLE, null]
     Morphology:
       type: object
+      nullable: true
       required: [gender, heightCm, weightKg]
       properties:
         gender: { $ref: '#/components/schemas/Gender' }
@@ -1274,6 +1275,7 @@ components:
         weightKg: { type: integer, format: int32, minimum: 30, maximum: 250 }
     Sizes:
       type: object
+      nullable: true
       required: [tops, bottoms, shoes]
       properties:
         tops:
@@ -1293,6 +1295,7 @@ components:
           items: { $ref: '#/components/schemas/ShoeSize' }
     DealBreakers:
       type: object
+      nullable: true
       required: [items, other]
       properties:
         items:
@@ -1302,6 +1305,7 @@ components:
         other: { type: string, maxLength: 300, description: 'Précision libre, utile si `items` contient OTHER.' }
     Tastes:
       type: object
+      nullable: true
       required: [likedOutfitIds, dislikedOutfitIds, neverWorn]
       description: Au moins 5 tenues notées au total ; une tenue ne peut être à la fois aimée et rejetée.
       properties:
@@ -1319,6 +1323,7 @@ components:
           items: { $ref: '#/components/schemas/GarmentType' }
     Lifestyle:
       type: object
+      nullable: true
       description: Répartition du temps en pourcentage, par pas de 10 ; la somme vaut 100.
       required: [OFFICE, REMOTE, NIGHT_OUT, CASUAL_SPORT, STREETWEAR]
       properties:
@@ -1335,6 +1340,7 @@ components:
       multipleOf: 10
     Budget:
       type: object
+      nullable: true
       required: [barriers, monthlyByCategory]
       properties:
         barriers:
@@ -1354,6 +1360,7 @@ components:
         SKIRTS: { $ref: '#/components/schemas/Cents' }
     Brands:
       type: object
+      nullable: true
       required: [liked, avoided]
       properties:
         liked:
@@ -1382,33 +1389,19 @@ components:
           maximum: 7
           description: Dernière étape enregistrée (0 = quiz non commencé).
         morphology:
-          type: object
-          allOf: [{ $ref: '#/components/schemas/Morphology' }]
-          nullable: true
+          $ref: '#/components/schemas/Morphology'
         sizes:
-          type: object
-          allOf: [{ $ref: '#/components/schemas/Sizes' }]
-          nullable: true
+          $ref: '#/components/schemas/Sizes'
         dealBreakers:
-          type: object
-          allOf: [{ $ref: '#/components/schemas/DealBreakers' }]
-          nullable: true
+          $ref: '#/components/schemas/DealBreakers'
         tastes:
-          type: object
-          allOf: [{ $ref: '#/components/schemas/Tastes' }]
-          nullable: true
+          $ref: '#/components/schemas/Tastes'
         lifestyle:
-          type: object
-          allOf: [{ $ref: '#/components/schemas/Lifestyle' }]
-          nullable: true
+          $ref: '#/components/schemas/Lifestyle'
         budget:
-          type: object
-          allOf: [{ $ref: '#/components/schemas/Budget' }]
-          nullable: true
+          $ref: '#/components/schemas/Budget'
         brands:
-          type: object
-          allOf: [{ $ref: '#/components/schemas/Brands' }]
-          nullable: true
+          $ref: '#/components/schemas/Brands'
     Outfit:
       type: object
       required: [id, imageUrl]

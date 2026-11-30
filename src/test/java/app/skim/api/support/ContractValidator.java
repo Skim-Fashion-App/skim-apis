@@ -15,6 +15,9 @@ public final class ContractValidator {
 
     private static final OpenApiInteractionValidator VALIDATOR = OpenApiInteractionValidator
             .createForSpecificationUrl(Path.of("openapi.yaml").toAbsolutePath().toUri().toString())
+            // Fusionne les allOf avant validation : sinon chaque branche est jugée seule et refuse les
+            // propriétés des autres (réponses paginées, CatalogItemForSubscriber…).
+            .withResolveCombinators(true)
             .build();
 
     private ContractValidator() {}
