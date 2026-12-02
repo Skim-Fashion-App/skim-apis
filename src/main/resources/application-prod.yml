@@ -1,0 +1,8 @@
+# Production : aucune valeur par défaut. Le démarrage échoue si une variable obligatoire manque.
+server:
+  shutdown: graceful
+
+skim:
+  cookie:
+    domain: ${SKIM_COOKIE_DOMAIN}
+    secure: true

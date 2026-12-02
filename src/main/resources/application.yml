@@ -1,0 +1,81 @@
+# Configuration commune. Toute valeur propre à un environnement vient d'une variable d'environnement
+# (voir README.md) ; aucun secret ne figure dans le dépôt.
+spring:
+  application:
+    name: skim-api
+  profiles:
+    default: dev
+  datasource:
+    url: ${SKIM_DB_URL}
+    username: ${SKIM_DB_USER}
+    password: ${SKIM_DB_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  flyway:
+    locations: classpath:db/migration
+  session:
+    jdbc:
+      initialize-schema: never   # tables créées par Flyway (V1)
+    timeout: ${skim.cookie.session-idle-timeout}
+  mvc:
+    problemdetails:
+      enabled: true
+  jackson:
+    time-zone: UTC
+  threads:
+    virtual:
+      enabled: true
+
+server:
+  # Tomcat (RemoteIpValve) ne croit X-Forwarded-For que s'il vient d'un proxy d'un réseau privé :
+  # un client ne peut donc pas falsifier son adresse pour contourner la limitation par IP.
+  forward-headers-strategy: native
+  error:
+    include-stacktrace: never
+    include-message: never
+  servlet:
+    session:
+      cookie:
+        name: SKIM_SESSION
+        http-only: true
+        secure: ${skim.cookie.secure}
+        same-site: lax
+        domain: ${skim.cookie.domain}
+        path: /
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+
+skim:
+  allowed-origins: ${SKIM_ALLOWED_ORIGINS}
+  client-app-url: ${SKIM_CLIENT_APP_URL}
+  backoffice-app-url: ${SKIM_BACKOFFICE_APP_URL}
+  cookie:
+    domain: ${SKIM_COOKIE_DOMAIN:}
+    secure: true
+    session-idle-timeout: ${SKIM_SESSION_IDLE_TIMEOUT:P14D}
+  identity:
+    reset-token-ttl: PT30M
+    invitation-ttl: PT72H
+    bootstrap-admin:
+      email: ${SKIM_BOOTSTRAP_ADMIN_EMAIL:}
+      first-name: ${SKIM_BOOTSTRAP_ADMIN_FIRST_NAME:Admin}
+    limits:
+      sign-in-per-email: { attempts: 5, period: PT15M }
+      sign-in-per-ip: { attempts: 30, period: PT15M }
+      sign-up-per-ip: { attempts: 10, period: PT1H }
+      reset-request-per-email: { attempts: 3, period: PT1H }
+      reset-request-per-ip: { attempts: 10, period: PT1H }
+      reset-confirmation-per-ip: { attempts: 10, period: PT1H }
