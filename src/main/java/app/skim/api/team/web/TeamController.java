@@ -6,6 +6,7 @@ import app.skim.api.identity.Plan;
 import app.skim.api.identity.UserRole;
 import app.skim.api.identity.admin.PlanFilter;
 import app.skim.api.identity.admin.StaffAccount;
+import app.skim.api.drops.WeekStatus;
 import app.skim.api.shared.PageResult;
 import app.skim.api.shared.SkimException;
 import app.skim.api.team.internal.TeamService;
@@ -16,9 +17,12 @@ import app.skim.contract.model.CuratorSummary;
 import app.skim.contract.model.CuratorSummaryPage;
 import app.skim.contract.model.StaffMember;
 import app.skim.contract.model.StaffRole;
+import app.skim.contract.model.NullableWeekDropInfo;
+import app.skim.contract.model.SubscriberDetailForAdmin;
 import app.skim.contract.model.SubscriberForAdmin;
 import app.skim.contract.model.SubscriberForAdminPage;
 import app.skim.contract.model.UpdateSubscriptionRequest;
+import app.skim.contract.model.WeekDropState;
 import app.skim.contract.model.WeekProgress;
 import java.time.ZoneOffset;
 import java.util.UUID;
@@ -40,7 +44,7 @@ class TeamController implements TeamApi {
 
     @Override
     public ResponseEntity<SubscriberForAdminPage> listSubscribersForAdmin(
-            String q, String plan, UUID curatorId, Boolean unassigned, Integer page, Integer size) {
+            String q, String plan, UUID curatorId, Boolean unassigned, WeekDropState weekState, Integer page, Integer size) {
         PlanFilter filter = null;
         if (plan != null) {
             try {
@@ -49,8 +53,19 @@ class TeamController implements TeamApi {
                 throw SkimException.invalidField("plan", "Valeur inconnue : " + plan);
             }
         }
-        PageResult<SubscriberForAdmin> result = team.subscribers(q, filter, curatorId, unassigned, page, size).map(TeamController::toDto);
+        WeekStatus.State state = weekState == null ? null : WeekStatus.State.valueOf(weekState.getValue());
+        PageResult<SubscriberForAdmin> result = team.subscribers(q, filter, curatorId, unassigned, state, page, size)
+                .map(TeamController::toDto);
         return ResponseEntity.ok(new SubscriberForAdminPage(result.total(), result.page(), result.size(), result.items()));
+    }
+
+    @Override
+    public ResponseEntity<SubscriberDetailForAdmin> getSubscriberForAdmin(UUID subscriberId) {
+        TeamService.AdminSubscriberDetail detail = team.subscriber(subscriberId);
+        SubscriberForAdmin s = toDto(detail.subscriber());
+        return ResponseEntity.ok(new SubscriberDetailForAdmin(s.getId(), s.getFirstName(), s.getEmail(), s.getPlan(),
+                s.getIsTester(), s.getCreatedAt(), s.getOnboardingCompleted(), s.getCuratorId(), s.getCuratorName(),
+                s.getWeekDrop(), detail.profile()));
     }
 
     @Override
@@ -84,6 +99,12 @@ class TeamController implements TeamApi {
     private static SubscriberForAdmin toDto(TeamService.AdminSubscriber s) {
         return new SubscriberForAdmin(s.account().id(), s.account().firstName(), s.account().email(),
                 app.skim.contract.model.Plan.fromValue(s.account().plan().name()), s.account().tester(),
-                s.account().createdAt().atOffset(ZoneOffset.UTC), s.account().onboardingCompleted(), s.curatorId(), s.curatorName());
+                s.account().createdAt().atOffset(ZoneOffset.UTC), s.account().onboardingCompleted(), s.curatorId(), s.curatorName(),
+                weekDrop(s.week()));
+    }
+
+    private static NullableWeekDropInfo weekDrop(WeekStatus week) {
+        return week == null ? null
+                : new NullableWeekDropInfo(week.weekOf(), WeekDropState.fromValue(week.state().name()), week.draftItemCount());
     }
 }

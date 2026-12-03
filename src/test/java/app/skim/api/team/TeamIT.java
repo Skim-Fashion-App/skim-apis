@@ -1,10 +1,12 @@
 package app.skim.api.team;
 
+import static app.skim.api.support.CurationWorld.draft;
 import static app.skim.api.support.RecordingEmailSender.linkIn;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import app.skim.api.identity.UserRole;
 import app.skim.api.support.ApiResponse;
+import app.skim.api.support.CurationWorld;
 import app.skim.api.support.IntegrationTest;
 import app.skim.api.support.TestUser;
 import java.util.HashMap;
@@ -16,7 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
 
-/** Administration : forfait, attribution des abonnés aux curateurs, comptes de l'équipe (ADR 0005, 0009, 0010). */
+/** Administration : forfait, attribution des abonnés aux curateurs, comptes de l'équipe (ADR 0005, 0009, 0010, 0018). */
 class TeamIT extends IntegrationTest {
 
     @Autowired
@@ -140,6 +142,77 @@ class TeamIT extends IntegrationTest {
     }
 
     @Test
+    void theListShowsTheWeekDropOfPremiumSubscribersOnly() {
+        CurationWorld w = curationWorld();
+        TestUser free = newSubscriber("Rose");
+        String ines = "/api/v1/admin/subscribers?q=" + w.ines().email();
+
+        JsonNode todo = only(w.admin().client().get(ines).send()).path("weekDrop");
+        assertThat(todo.path("state").asString()).isEqualTo("TODO");
+        assertThat(todo.path("draftItemCount").asInt()).isZero();
+        assertThat(todo.path("weekOf").asString()).isNotBlank();
+        assertThat(only(w.admin().client().get("/api/v1/admin/subscribers?q=" + free.email()).send()).path("weekDrop").isNull()).isTrue();
+
+        UUID top = w.products().product("Top").create();
+        w.lea().client().put(w.draftPath(w.ines())).json(draft("Bonjour", null, Map.of(top, ""))).send();
+        JsonNode drafted = only(w.admin().client().get(ines).send()).path("weekDrop");
+        assertThat(drafted.path("state").asString()).isEqualTo("DRAFT");
+        assertThat(drafted.path("draftItemCount").asInt()).isEqualTo(1);
+
+        w.publish(w.lea(), w.ines(), Map.of(top, "Explication."));
+        assertThat(only(w.admin().client().get(ines).send()).path("weekDrop").path("state").asString()).isEqualTo("PUBLISHED");
+    }
+
+    @Test
+    void theListFiltersOnTheWeekDropState() {
+        CurationWorld w = curationWorld();
+        TestUser free = newSubscriber("Rose");
+        TestUser nora = newSubscriber("Nora");
+        makePremium(w.admin(), nora);
+        w.lea().client().put(w.draftPath(w.ines())).json(draft("Bonjour", null, Map.of(w.products().product("Top").create(), "")))
+                .send();
+
+        String list = "/api/v1/admin/subscribers?size=100&weekState=";
+        assertThat(ids(w.admin().client().get(list + "DRAFT").send())).contains(w.ines().id()).doesNotContain(nora.id(), free.id());
+        assertThat(ids(w.admin().client().get(list + "TODO").send())).contains(nora.id()).doesNotContain(w.ines().id(), free.id());
+        // Un compte gratuit n'a pas de drop de la semaine : aucun état ne le sélectionne.
+        assertThat(ids(w.admin().client().get(list + "TODO&plan=FREE").send())).isEmpty();
+        // Combiné aux autres filtres : abonnés de Léa dont le drop est en brouillon.
+        assertThat(ids(w.admin().client().get(list + "DRAFT&curatorId=" + w.lea().id()).send())).containsExactly(w.ines().id());
+        assertThat(ids(w.admin().client().get(list + "TODO&curatorId=" + w.lea().id()).send())).isEmpty();
+        assertThat(w.admin().client().get(list + "LATE").send().status()).isEqualTo(400);
+    }
+
+    @Test
+    void theSubscriberSheetShowsAFreeAccountWithItsProfile() {
+        CurationWorld w = curationWorld();
+        TestUser free = newSubscriber("Rose");
+
+        ApiResponse freeSheet = w.admin().client().get("/api/v1/admin/subscribers/" + free.id()).send();
+        assertThat(freeSheet.status()).as(freeSheet.body()).isEqualTo(200);
+        assertThat(freeSheet.json().path("email").asString()).isEqualTo(free.email());
+        assertThat(freeSheet.json().path("plan").asString()).isEqualTo("FREE");
+        assertThat(freeSheet.json().path("weekDrop").isNull()).isTrue();
+        assertThat(freeSheet.json().path("profile").path("onboardingStep").asInt()).isZero();
+
+        ApiResponse premiumSheet = w.admin().client().get("/api/v1/admin/subscribers/" + w.ines().id()).send();
+        assertThat(premiumSheet.json().path("curatorName").asString()).isEqualTo("Lea");
+        assertThat(premiumSheet.json().path("weekDrop").path("state").asString()).isEqualTo("TODO");
+        assertThat(premiumSheet.json().path("profile").path("sizes").path("tops").toString()).contains("S", "M");
+    }
+
+    @Test
+    void theSubscriberSheetOfAStaffAccountOrUnknownIdIs404() {
+        TestUser admin = newStaff(UserRole.ADMIN, "Cedric");
+        TestUser curator = newStaff(UserRole.CURATOR, "Lea");
+        for (UUID id : List.of(curator.id(), admin.id(), UUID.randomUUID())) {
+            ApiResponse response = admin.client().get("/api/v1/admin/subscribers/" + id).send();
+            assertThat(response.status()).isEqualTo(404);
+            assertThat(response.problemCode()).isEqualTo("NOT_FOUND");
+        }
+    }
+
+    @Test
     void createStaffMemberSendsAnInvitation() {
         TestUser admin = newStaff(UserRole.ADMIN, "Cedric");
         String email = uniqueEmail("sacha");
@@ -185,12 +258,15 @@ class TeamIT extends IntegrationTest {
             ApiResponse list = user.client().get("/api/v1/admin/subscribers").send();
             assertThat(list.status()).isEqualTo(403);
             assertThat(list.problemCode()).isEqualTo("FORBIDDEN");
+            // La fiche d'administration contient l'e-mail : refusée même à l'abonné lui-même et à son curateur.
+            assertThat(user.client().get("/api/v1/admin/subscribers/" + ines.id()).send().status()).isEqualTo(403);
             assertThat(user.client().put("/api/v1/admin/subscribers/" + ines.id() + "/subscription")
                     .json(Map.of("plan", "PREMIUM", "isTester", false)).send().status()).isEqualTo(403);
         }
         // Un abonné ne peut pas se donner le Premium.
         assertThat(ines.client().get("/api/v1/me").send().json().path("plan").asString()).isEqualTo("FREE");
         assertThat(newClient().get("/api/v1/admin/curators").send().status()).isEqualTo(401);
+        assertThat(newClient().get("/api/v1/admin/subscribers/" + ines.id()).send().status()).isEqualTo(401);
     }
 
     @Test
@@ -205,6 +281,12 @@ class TeamIT extends IntegrationTest {
     private static List<UUID> ids(ApiResponse page) {
         assertThat(page.status()).as(page.body()).isEqualTo(200);
         return page.json().path("items").valueStream().map(s -> UUID.fromString(s.path("id").asString())).toList();
+    }
+
+    private static JsonNode only(ApiResponse page) {
+        assertThat(page.status()).as(page.body()).isEqualTo(200);
+        assertThat(page.json().path("items").size()).isEqualTo(1);
+        return page.json().path("items").get(0);
     }
 
     private static List<String> emails(ApiResponse page) {
