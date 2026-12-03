@@ -108,7 +108,8 @@ class CurationIT extends IntegrationTest {
                     staff.client().get(base + "/draft").send());
             assertThat(responses).allSatisfy(r -> {
                 assertThat(r.status()).as(r.body()).isEqualTo(200);
-                assertThat(r.body()).doesNotContain(w.ines().email(), "@", "\"email\"", "Oberkampf", "75011", "Durand");
+                // Le code postal est cherché comme valeur JSON (entre guillemets) : nu, « 75011 » peut apparaître dans un UUID.
+                assertThat(r.body()).doesNotContain(w.ines().email(), "@", "\"email\"", "\"postalCode\"", "Oberkampf", "\"75011\"", "Durand");
             });
         }
     }
