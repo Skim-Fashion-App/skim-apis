@@ -33,7 +33,7 @@ Si `dockerd` ne tourne pas dans un conteneur de développement : `nohup dockerd 
 
 - Paquets : `identity`, `profile`, `catalog`, `drops`, `curation`, `team`, `shared`, sous `app.skim.api`.
 - L'API interne d'un module = les types publics de son paquet racine. Tout le reste (entités, dépôts, services internes, contrôleurs) va dans des sous-paquets (`internal`, `web`…).
-- Les dépendances autorisées sont déclarées dans chaque `package-info.java` ; `ModularityTest` les fait respecter. Ne pas élargir une dépendance sans le justifier dans un ADR. Graphe actuel : ADR 0017.
+- Les dépendances autorisées sont déclarées dans chaque `package-info.java` ; `ModularityTest` les fait respecter. Ne pas élargir une dépendance sans le justifier dans un ADR. Graphe actuel : ADR 0018.
 - `identity :: admin` (lectures avec e-mail) est réservé au module `team`. Ne jamais l'ajouter aux dépendances d'un autre module.
 - Vues du contrat partagées : `CurrentUserViews`, `ProfileQueries.contractView`, `ProductViews` (ADR 0017) ; réutiliser `ProductViews` pour toute règle de taille ou de disponibilité.
 - Les entités JPA ne sortent jamais d'un module ; les DTO générés ne servent qu'à la couche web. Entre modules : identifiants et `record` immuables.

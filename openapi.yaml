@@ -855,6 +855,11 @@ paths:
           required: false
           description: Seulement les abonnés Premium sans curateur.
           schema: { type: boolean }
+        - name: weekState
+          in: query
+          required: false
+          description: Seulement les abonnés Premium dont le drop de la semaine est dans cet état (un compte gratuit n'en a pas).
+          schema: { $ref: '#/components/schemas/WeekDropState' }
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/PageSize'
       responses:
@@ -866,6 +871,24 @@ paths:
         '400': { $ref: '#/components/responses/InvalidInput' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/admin/subscribers/{subscriberId}:
+    get:
+      tags: [Team]
+      operationId: getSubscriberForAdmin
+      summary: Fiche d'un compte abonné (gratuit ou Premium) pour l'administration
+      description: Même ligne que la liste d'administration, avec le profil de style. Jamais l'adresse de livraison.
+      parameters:
+        - $ref: '#/components/parameters/SubscriberId'
+      responses:
+        '200':
+          description: Fiche abonné.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SubscriberDetailForAdmin' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /api/v1/admin/subscribers/{subscriberId}/subscription:
     put:
@@ -1566,6 +1589,15 @@ components:
         weekOf: { type: string, format: date }
         state: { $ref: '#/components/schemas/WeekDropState' }
         draftItemCount: { type: integer, format: int32 }
+    NullableWeekDropInfo:
+      type: object
+      nullable: true
+      description: 'Variante nullable de `WeekDropInfo` (OpenAPI 3.0.3 : `nullable` ne vaut que sur le composant référencé directement).'
+      required: [weekOf, state, draftItemCount]
+      properties:
+        weekOf: { type: string, format: date }
+        state: { $ref: '#/components/schemas/WeekDropState' }
+        draftItemCount: { type: integer, format: int32 }
     SubscriberForCurator:
       type: object
       description: Abonné vu en curation. Ne contient, par construction, ni e-mail ni donnée de livraison.
@@ -1773,7 +1805,7 @@ components:
     # ───── Team ─────
     SubscriberForAdmin:
       type: object
-      required: [id, firstName, email, plan, isTester, createdAt, onboardingCompleted, curatorId, curatorName]
+      required: [id, firstName, email, plan, isTester, createdAt, onboardingCompleted, curatorId, curatorName, weekDrop]
       properties:
         id: { type: string, format: uuid }
         firstName: { type: string }
@@ -1784,6 +1816,16 @@ components:
         onboardingCompleted: { type: boolean }
         curatorId: { type: string, format: uuid, nullable: true }
         curatorName: { type: string, nullable: true }
+        weekDrop:
+          $ref: '#/components/schemas/NullableWeekDropInfo'
+          description: Drop de la semaine courante ; `null` pour un compte gratuit, qui n'a pas de curation.
+    SubscriberDetailForAdmin:
+      allOf:
+        - $ref: '#/components/schemas/SubscriberForAdmin'
+        - type: object
+          required: [profile]
+          properties:
+            profile: { $ref: '#/components/schemas/Profile' }
     SubscriberForAdminPage:
       allOf:
         - $ref: '#/components/schemas/PageMeta'

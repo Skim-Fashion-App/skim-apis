@@ -13,11 +13,13 @@ import app.skim.api.identity.admin.PlanFilter;
 import app.skim.api.identity.admin.StaffAccount;
 import app.skim.api.identity.admin.SubscriberAccount;
 import app.skim.api.identity.admin.SubscriberCriteria;
+import app.skim.api.profile.ProfileQueries;
 import app.skim.api.shared.PageResult;
 import app.skim.api.shared.SkimException;
 import app.skim.api.shared.Weeks;
 import app.skim.api.team.CuratorScope;
 import app.skim.contract.model.ErrorCode;
+import app.skim.contract.model.Profile;
 import java.time.Clock;
 import java.util.HashSet;
 import java.util.List;
@@ -33,8 +35,15 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class TeamService implements CuratorScope {
 
-    /** Abonné vu par l'administration, avec son curateur. */
-    public record AdminSubscriber(SubscriberAccount account, UUID curatorId, String curatorName) {}
+    /**
+     * Abonné vu par l'administration, avec son curateur et le drop de la semaine.
+     *
+     * @param week drop de la semaine courante ; {@code null} pour un compte gratuit, qui n'a pas de curation
+     */
+    public record AdminSubscriber(SubscriberAccount account, UUID curatorId, String curatorName, WeekStatus week) {}
+
+    /** Fiche d'administration : la ligne de la liste et le profil de style (vue du contrat, ADR 0017). */
+    public record AdminSubscriberDetail(AdminSubscriber subscriber, Profile profile) {}
 
     /** Curateur, sa charge et l'avancement des drops de la semaine de ses abonnés. */
     public record CuratorLoad(StaffAccount curator, int subscriberCount, int todo, int draft, int published) {}
@@ -43,14 +52,16 @@ public class TeamService implements CuratorScope {
     private final AccountDirectory directory;
     private final AccountAdministration administration;
     private final DropQueries drops;
+    private final ProfileQueries profiles;
     private final Clock clock;
 
     TeamService(AssignmentStore assignments, AccountDirectory directory, AccountAdministration administration,
-            DropQueries drops, Clock clock) {
+            DropQueries drops, ProfileQueries profiles, Clock clock) {
         this.assignments = assignments;
         this.directory = directory;
         this.administration = administration;
         this.drops = drops;
+        this.profiles = profiles;
         this.clock = clock;
     }
 
@@ -90,23 +101,33 @@ public class TeamService implements CuratorScope {
     // ───── Administration ─────
 
     @Transactional(readOnly = true)
-    public PageResult<AdminSubscriber> subscribers(String q, PlanFilter plan, UUID curatorId, Boolean unassigned, int page, int size) {
+    public PageResult<AdminSubscriber> subscribers(String q, PlanFilter plan, UUID curatorId, Boolean unassigned,
+            WeekStatus.State weekState, int page, int size) {
         Set<UUID> only = null;
         Set<UUID> excluded = Set.of();
-        PlanFilter effectivePlan = plan;
         if (curatorId != null) {
             only = new HashSet<>(assignments.subscribersOf(curatorId));
         }
         if (Boolean.TRUE.equals(unassigned)) {
             excluded = new HashSet<>(assignments.assignedSubscribers());
-            if (effectivePlan == null) {
+            if (plan == null) {
                 // « Non attribués » ne concerne que les abonnés Premium : un compte gratuit n'a pas de curateur.
                 only = only == null ? new HashSet<>(directory.premiumSubscriberIds()) : only;
             }
         }
+        if (weekState != null) {
+            // Seuls les abonnés Premium ont un drop de la semaine : un compte gratuit ne correspond à aucun état.
+            only = intersection(only, premiumSubscribersInState(weekState));
+        }
         PageResult<SubscriberAccount> accounts = administration.searchSubscribers(
-                new SubscriberCriteria(q, effectivePlan, only, excluded), page, size);
+                new SubscriberCriteria(q, plan, only, excluded), page, size);
         return withCurators(accounts);
+    }
+
+    @Transactional(readOnly = true)
+    public AdminSubscriberDetail subscriber(UUID subscriberId) {
+        SubscriberAccount account = administration.subscriber(subscriberId).orElseThrow(SkimException::notFound);
+        return new AdminSubscriberDetail(adminSubscriber(account), profiles.contractView(subscriberId));
     }
 
     @Transactional
@@ -170,9 +191,32 @@ public class TeamService implements CuratorScope {
     private PageResult<AdminSubscriber> withCurators(PageResult<SubscriberAccount> accounts) {
         Map<UUID, UUID> curators = assignments.curatorsOf(accounts.items().stream().map(SubscriberAccount::id).toList());
         Map<UUID, AccountSummary> names = directory.findAll(new HashSet<>(curators.values()));
+        List<UUID> premium = accounts.items().stream().filter(a -> a.plan() == Plan.PREMIUM).map(SubscriberAccount::id).toList();
+        Map<UUID, WeekStatus> week = drops.weekStatus(premium, Weeks.weekOf(clock.instant()));
         return accounts.map(a -> {
             UUID curatorId = curators.get(a.id());
-            return new AdminSubscriber(a, curatorId, curatorId == null ? null : names.get(curatorId).firstName());
+            return new AdminSubscriber(a, curatorId, curatorId == null ? null : names.get(curatorId).firstName(), week.get(a.id()));
         });
+    }
+
+    private Set<UUID> premiumSubscribersInState(WeekStatus.State state) {
+        Map<UUID, WeekStatus> week = drops.weekStatus(directory.premiumSubscriberIds(), Weeks.weekOf(clock.instant()));
+        Set<UUID> matching = new HashSet<>();
+        week.forEach((id, status) -> {
+            if (status.state() == state) {
+                matching.add(id);
+            }
+        });
+        return matching;
+    }
+
+    /** Intersection de deux restrictions ; {@code null} signifie « aucune restriction ». */
+    private static Set<UUID> intersection(Set<UUID> restriction, Set<UUID> other) {
+        if (restriction == null) {
+            return other;
+        }
+        Set<UUID> both = new HashSet<>(restriction);
+        both.retainAll(other);
+        return both;
     }
 }

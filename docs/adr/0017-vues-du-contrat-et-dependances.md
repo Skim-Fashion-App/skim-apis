@@ -1,6 +1,6 @@
 # ADR 0017 — Vues du contrat partagées entre modules, dépendances finales
 
-- **Statut** : acceptée (déléguée) ; complète l'ADR 0004
+- **Statut** : acceptée (déléguée) ; complète l'ADR 0004 ; graphe des dépendances remplacé par l'ADR 0018 (`team → profile`)
 - **Date** : 2026-11-30
 
 ## Contexte
