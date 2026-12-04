@@ -21,6 +21,7 @@ import app.skim.api.team.CuratorScope;
 import app.skim.contract.model.ErrorCode;
 import app.skim.contract.model.Profile;
 import java.time.Clock;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -48,16 +49,21 @@ public class TeamService implements CuratorScope {
     /** Curateur, sa charge et l'avancement des drops de la semaine de ses abonnés. */
     public record CuratorLoad(StaffAccount curator, int subscriberCount, int todo, int draft, int published) {}
 
+    /** Demande de Premium vue par l'administration : la demande et le compte qui l'a envoyée (avec l'e-mail). */
+    public record AdminPremiumRequest(PremiumRequest request, SubscriberAccount account) {}
+
     private final AssignmentStore assignments;
+    private final PremiumRequestStore premiumRequests;
     private final AccountDirectory directory;
     private final AccountAdministration administration;
     private final DropQueries drops;
     private final ProfileQueries profiles;
     private final Clock clock;
 
-    TeamService(AssignmentStore assignments, AccountDirectory directory, AccountAdministration administration,
+    TeamService(AssignmentStore assignments, PremiumRequestStore premiumRequests, AccountDirectory directory, AccountAdministration administration,
             DropQueries drops, ProfileQueries profiles, Clock clock) {
         this.assignments = assignments;
+        this.premiumRequests = premiumRequests;
         this.directory = directory;
         this.administration = administration;
         this.drops = drops;
@@ -98,6 +104,49 @@ public class TeamService implements CuratorScope {
         return assignments.curatorOf(subscriberId);
     }
 
+    // ───── Demande de Premium (ADR 0019) ─────
+
+    @Transactional(readOnly = true)
+    public Optional<PremiumRequest> latestPremiumRequest(SessionUser subscriber) {
+        return premiumRequests.latestOf(subscriber.id());
+    }
+
+    /** Demande en attente de l'abonné, créée si besoin (idempotent). */
+    @Transactional
+    public PremiumRequest requestPremium(SessionUser subscriber) {
+        if (subscriber.isPremium()) {
+            throw new SkimException(ErrorCode.ALREADY_PREMIUM, HttpStatus.CONFLICT, "Ce compte est déjà Premium.");
+        }
+        return premiumRequests.pendingOf(subscriber.id(), clock.instant());
+    }
+
+    @Transactional(readOnly = true)
+    public PageResult<AdminPremiumRequest> pendingPremiumRequests(int page, int size) {
+        PageResult<PremiumRequest> requests = premiumRequests.pending(page, size);
+        Set<UUID> ids = new HashSet<>(requests.items().stream().map(PremiumRequest::subscriberId).toList());
+        Map<UUID, SubscriberAccount> accounts = new HashMap<>();
+        if (!ids.isEmpty()) {
+            administration.searchSubscribers(new SubscriberCriteria(null, null, ids, Set.of()), 0, ids.size())
+                    .items().forEach(a -> accounts.put(a.id(), a));
+        }
+        return requests.map(r -> new AdminPremiumRequest(r, accounts.get(r.subscriberId())));
+    }
+
+    /** Refuse une demande ; idempotent, mais une demande acceptée ne peut plus être refusée. */
+    @Transactional
+    public AdminPremiumRequest refusePremiumRequest(SessionUser admin, UUID requestId) {
+        PremiumRequest request = premiumRequests.find(requestId).orElseThrow(SkimException::notFound);
+        switch (request.status()) {
+            case GRANTED -> throw new SkimException(ErrorCode.PREMIUM_REQUEST_CLOSED, HttpStatus.CONFLICT,
+                    "Cette demande a déjà été acceptée.");
+            case PENDING -> premiumRequests.decidePendingOf(request.subscriberId(), PremiumRequest.Status.REFUSED, admin.id(),
+                    clock.instant());
+            case REFUSED -> { }
+        }
+        return new AdminPremiumRequest(premiumRequests.find(requestId).orElseThrow(),
+                administration.subscriber(request.subscriberId()).orElseThrow());
+    }
+
     // ───── Administration ─────
 
     @Transactional(readOnly = true)
@@ -136,6 +185,10 @@ public class TeamService implements CuratorScope {
             throw SkimException.invalidField("isTester", "Le statut de testeur suppose le forfait Premium.");
         }
         SubscriberAccount account = administration.changeSubscription(subscriberId, plan, tester);
+        if (plan == Plan.PREMIUM) {
+            // Attribuer le Premium accepte la demande en attente, s'il y en a une (ADR 0019).
+            premiumRequests.decidePendingOf(subscriberId, PremiumRequest.Status.GRANTED, admin.id(), clock.instant());
+        }
         if (plan == Plan.FREE) {
             // Un abonné gratuit n'a pas de curateur ; son brouillon éventuel est conservé (ADR 0005).
             assignments.unassign(subscriberId, admin.id(), clock.instant());
