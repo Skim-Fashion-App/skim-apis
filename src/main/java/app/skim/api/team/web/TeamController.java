@@ -9,6 +9,7 @@ import app.skim.api.identity.admin.StaffAccount;
 import app.skim.api.drops.WeekStatus;
 import app.skim.api.shared.PageResult;
 import app.skim.api.shared.SkimException;
+import app.skim.api.team.internal.PremiumRequest;
 import app.skim.api.team.internal.TeamService;
 import app.skim.contract.api.TeamApi;
 import app.skim.contract.model.AssignCuratorRequest;
@@ -18,19 +19,24 @@ import app.skim.contract.model.CuratorSummaryPage;
 import app.skim.contract.model.StaffMember;
 import app.skim.contract.model.StaffRole;
 import app.skim.contract.model.NullableWeekDropInfo;
+import app.skim.contract.model.PremiumRequestForAdmin;
+import app.skim.contract.model.PremiumRequestForAdminPage;
+import app.skim.contract.model.PremiumRequestStatus;
 import app.skim.contract.model.SubscriberDetailForAdmin;
 import app.skim.contract.model.SubscriberForAdmin;
 import app.skim.contract.model.SubscriberForAdminPage;
 import app.skim.contract.model.UpdateSubscriptionRequest;
 import app.skim.contract.model.WeekDropState;
 import app.skim.contract.model.WeekProgress;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Administration de l'équipe et des abonnés (tag {@code Team}), réservée aux administrateurs. */
+/** Administration de l'équipe et des abonnés (tag {@code Team}), réservée aux administrateurs ; demande de Premium de l'abonné. */
 @RestController
 class TeamController implements TeamApi {
 
@@ -94,6 +100,44 @@ class TeamController implements TeamApi {
                 load.curator().id(), load.curator().firstName(), load.curator().email(), load.subscriberCount(),
                 new WeekProgress(load.todo(), load.draft(), load.published())));
         return ResponseEntity.ok(new CuratorSummaryPage(result.total(), result.page(), result.size(), result.items()));
+    }
+
+    @Override
+    public ResponseEntity<app.skim.contract.model.PremiumRequest> getPremiumRequest() {
+        return team.latestPremiumRequest(currentUser.require())
+                .map(r -> ResponseEntity.ok(toDto(r)))
+                .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    @Override
+    public ResponseEntity<app.skim.contract.model.PremiumRequest> requestPremium() {
+        return ResponseEntity.ok(toDto(team.requestPremium(currentUser.require())));
+    }
+
+    @Override
+    public ResponseEntity<PremiumRequestForAdminPage> listPremiumRequests(Integer page, Integer size) {
+        PageResult<PremiumRequestForAdmin> result = team.pendingPremiumRequests(page, size).map(TeamController::toDto);
+        return ResponseEntity.ok(new PremiumRequestForAdminPage(result.total(), result.page(), result.size(), result.items()));
+    }
+
+    @Override
+    public ResponseEntity<PremiumRequestForAdmin> refusePremiumRequest(UUID requestId) {
+        return ResponseEntity.ok(toDto(team.refusePremiumRequest(currentUser.require(), requestId)));
+    }
+
+    private static app.skim.contract.model.PremiumRequest toDto(PremiumRequest r) {
+        return new app.skim.contract.model.PremiumRequest(r.id(), PremiumRequestStatus.fromValue(r.status().name()),
+                utc(r.requestedAt()), utc(r.decidedAt()));
+    }
+
+    private static PremiumRequestForAdmin toDto(TeamService.AdminPremiumRequest a) {
+        PremiumRequest r = a.request();
+        return new PremiumRequestForAdmin(r.id(), r.subscriberId(), a.account().firstName(), a.account().email(),
+                PremiumRequestStatus.fromValue(r.status().name()), utc(r.requestedAt()), utc(r.decidedAt()));
+    }
+
+    private static OffsetDateTime utc(Instant instant) {
+        return instant == null ? null : instant.atOffset(ZoneOffset.UTC);
     }
 
     private static SubscriberForAdmin toDto(TeamService.AdminSubscriber s) {

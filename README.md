@@ -124,7 +124,7 @@ Pour qu'un échec bloque la fusion, rendre ces trois vérifications obligatoires
 
 ## Périmètre de cette itération
 
-Identité (inscription, connexion, Google, déconnexion, réinitialisation, rôles), profil (quiz en 7 étapes, adresse, langue), catalogue (filtré sur le profil, recherche, filtres, fiche), drops de l'abonné, curation, équipe. Hors périmètre : paiement, panier et commandes, retours, essayage, demandes sur occasion, inspirations, wishlist, dressing, collecte du catalogue, tableau de bord.
+Identité (inscription, connexion, Google, déconnexion, réinitialisation, rôles), profil (quiz en 7 étapes, adresse, langue), catalogue (filtré sur le profil, recherche, filtres, fiche), drops de l'abonné, curation, équipe, demande de Premium (traitée par un administrateur en attendant Stripe, [ADR 0019](docs/adr/0019-demande-de-premium.md)). Hors périmètre : paiement, panier et commandes, retours, essayage, demandes sur occasion, inspirations, wishlist, dressing, collecte du catalogue, tableau de bord.
 
 | Étape | Contenu | État |
 | --- | --- | --- |
@@ -136,6 +136,7 @@ Identité (inscription, connexion, Google, déconnexion, réinitialisation, rôl
 | 5 | `drops` et `curation` : composition, conflits, publication | fait |
 | 6 | `drops` côté abonné : drop en cours, historique, retraits | fait |
 | 7 | Parcours de bout en bout, documentation | fait |
+| 8 | `team` : demande de Premium (envoi par l'abonné, liste et refus par un administrateur) | fait |
 
 ### Avant la production
 

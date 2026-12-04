@@ -41,7 +41,9 @@ tags:
   - name: Curation
     description: Composition des drops (curateurs et administrateurs). Aucune donnée de contact ni de livraison.
   - name: Team
-    description: Administration des abonnés et attribution aux curateurs (administrateurs).
+    description: |
+      Administration des abonnés et attribution aux curateurs (administrateurs), et demande de Premium
+      (envoyée par l'abonné, traitée par un administrateur).
 
 security:
   - sessionCookie: []
@@ -829,6 +831,42 @@ paths:
               schema: { $ref: '#/components/schemas/Problem' }
 
   # ───────────────────────────── Team ─────────────────────────────
+  /api/v1/me/premium-request:
+    get:
+      tags: [Team]
+      operationId: getPremiumRequest
+      summary: Dernière demande de Premium de l'abonné connecté
+      responses:
+        '200':
+          description: Dernière demande (en attente, acceptée ou refusée).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PremiumRequest' }
+        '204': { description: Aucune demande envoyée. }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    put:
+      tags: [Team]
+      operationId: requestPremium
+      summary: Demande le Premium (idempotent)
+      description: |
+        En attendant Stripe, seul un administrateur attribue le Premium : l'abonné envoie une demande.
+        Une seule demande en attente par compte : si elle existe déjà, elle est renvoyée telle quelle.
+        Après un refus, une nouvelle demande peut être envoyée.
+      responses:
+        '200':
+          description: Demande en attente.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PremiumRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: '`ALREADY_PREMIUM` : le compte est déjà Premium.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
   /api/v1/admin/subscribers:
     get:
       tags: [Team]
@@ -991,6 +1029,50 @@ paths:
               schema: { $ref: '#/components/schemas/CuratorSummaryPage' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/admin/premium-requests:
+    get:
+      tags: [Team]
+      operationId: listPremiumRequests
+      summary: Demandes de Premium en attente, de la plus ancienne à la plus récente
+      description: Une demande est acceptée en passant le compte en Premium (`PUT /admin/subscribers/{id}/subscription`).
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Page de demandes en attente.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PremiumRequestForAdminPage' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/admin/premium-requests/{requestId}/refusal:
+    put:
+      tags: [Team]
+      operationId: refusePremiumRequest
+      summary: Refuse une demande de Premium (idempotent)
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Demande refusée.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PremiumRequestForAdmin' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`PREMIUM_REQUEST_CLOSED` : la demande a déjà été acceptée.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 
 components:
   securitySchemes:
@@ -1180,6 +1262,8 @@ components:
         - DRAFT_VERSION_CONFLICT
         - DROP_NOT_PUBLISHABLE
         - INVALID_CURATOR
+        - ALREADY_PREMIUM
+        - PREMIUM_REQUEST_CLOSED
         - INTERNAL_ERROR
 
     # ───── Identity ─────
@@ -1871,6 +1955,43 @@ components:
             items:
               type: array
               items: { $ref: '#/components/schemas/CuratorSummary' }
+    PremiumRequestStatus:
+      type: string
+      enum: [PENDING, GRANTED, REFUSED]
+    PremiumRequest:
+      type: object
+      description: Demande de Premium, vue par l'abonné.
+      required: [id, status, requestedAt, decidedAt]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/PremiumRequestStatus' }
+        requestedAt: { type: string, format: date-time }
+        decidedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Date de l'acceptation ou du refus ; `null` tant que la demande est en attente.
+    PremiumRequestForAdmin:
+      type: object
+      description: Demande de Premium, vue par l'administration (avec l'e-mail de l'abonné).
+      required: [id, subscriberId, firstName, email, status, requestedAt, decidedAt]
+      properties:
+        id: { type: string, format: uuid }
+        subscriberId: { type: string, format: uuid }
+        firstName: { type: string }
+        email: { $ref: '#/components/schemas/Email' }
+        status: { $ref: '#/components/schemas/PremiumRequestStatus' }
+        requestedAt: { type: string, format: date-time }
+        decidedAt: { type: string, format: date-time, nullable: true }
+    PremiumRequestForAdminPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/PremiumRequestForAdmin' }
     StaffRole:
       type: string
       enum: [CURATOR, ADMIN]
