@@ -2,6 +2,8 @@
 
 API de Skim (curation mode) : identité, profil de style, catalogue, drops, curation et équipe. Elle remplacera les backends simulés de l'application client ([`skim-mvp`](https://github.com/t0ubs0n/skim-mvp)) et du back office ([`skim-backoffice-mvp`](https://github.com/t0ubs0n/skim-backoffice-mvp)).
 
+Avancement global (API, application client, back office) : [GitHub Project « Skim — avancement »](https://github.com/orgs/Skim-Fashion-App/projects/1).
+
 - **Contrat** : [`openapi.yaml`](openapi.yaml), source de vérité (contrat d'abord, [ADR 0002](docs/adr/0002-contract-first.md)).
 - **Décisions** : [`DECISIONS.md`](DECISIONS.md) et [`docs/adr/`](docs/adr/).
 - **Conventions pour les contributeurs (et Claude Code)** : [`CLAUDE.md`](CLAUDE.md).
