@@ -99,6 +99,7 @@ public final class ApiClient {
         private final String path;
         private final Map<String, String> headers = new LinkedHashMap<>();
         private String body;
+        private byte[] bytes;
         private boolean csrf = true;
         private boolean checkContract = true;
 
@@ -110,6 +111,13 @@ public final class ApiClient {
         public Call json(Object payload) {
             this.body = payload instanceof String s ? s : JSON.writeValueAsString(payload);
             headers.put("Content-Type", "application/json");
+            return this;
+        }
+
+        /** Corps binaire (image envoyée), avec son type. */
+        public Call bytes(byte[] content, String contentType) {
+            this.bytes = content;
+            headers.put("Content-Type", contentType);
             return this;
         }
 
@@ -131,9 +139,32 @@ public final class ApiClient {
         }
 
         public ApiResponse send() {
+            HttpResponse<byte[]> response = exchange();
+            ApiResponse result = new ApiResponse(response.statusCode(), response.headers().map(),
+                    new String(response.body(), java.nio.charset.StandardCharsets.UTF_8));
+            if (checkContract) {
+                ContractValidator.assertConforms(method, path, result);
+            }
+            return result;
+        }
+
+        /** Réponse binaire (image), confrontée au contrat comme les autres (une erreur reste un Problem Details). */
+        public BinaryResponse sendForBytes() {
+            HttpResponse<byte[]> response = exchange();
+            BinaryResponse result = new BinaryResponse(response.statusCode(), response.headers().map(), response.body());
+            if (checkContract) {
+                ContractValidator.assertConforms(method, path, new ApiResponse(result.status(), result.headers(),
+                        new String(result.body(), java.nio.charset.StandardCharsets.ISO_8859_1)));
+            }
+            return result;
+        }
+
+        private HttpResponse<byte[]> exchange() {
             HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(baseUrl + path))
                     .timeout(Duration.ofSeconds(30))
-                    .method(method, body == null
+                    .method(method, bytes != null
+                            ? HttpRequest.BodyPublishers.ofByteArray(bytes)
+                            : body == null
                             ? HttpRequest.BodyPublishers.noBody()
                             : HttpRequest.BodyPublishers.ofString(body));
             headers.putIfAbsent("Accept", "application/json, application/problem+json");
@@ -144,12 +175,7 @@ public final class ApiClient {
             }
             headers.forEach(request::header);
             try {
-                HttpResponse<String> response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
-                ApiResponse result = new ApiResponse(response.statusCode(), response.headers().map(), response.body());
-                if (checkContract) {
-                    ContractValidator.assertConforms(method, path, result);
-                }
-                return result;
+                return http.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             } catch (InterruptedException e) {

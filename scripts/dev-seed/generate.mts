@@ -8,7 +8,7 @@
  * Dates : relatives au premier chargement (now() - interval …).
  */
 import { createHash } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -121,6 +121,19 @@ for (const c of people.FREE_CUSTOMERS) {
 export const context = { people, curation, explanations, clientDrops, demo, emit, q, ago, ids };
 const extensions = await import('./extensions.mts');
 await extensions.default(context);
+
+emit('\n-- Inspirations (module editorial, ADR 0021) : visuels SVG, acceptés par la base seulement');
+const { INSPIRATIONS } = await import('./inspirations.mts');
+for (const [index, i] of INSPIRATIONS.entries()) {
+  const id = uuidv5(`inspiration:${i.id}`);
+  const svg = readFileSync(resolve(import.meta.dirname, 'inspirations', `${i.id}.svg`)).toString('base64');
+  const published = i.publishedDaysAgo == null ? 'null' : ago(i.publishedDaysAgo);
+  emit(`insert into inspiration (id, title, excerpt, body, status, image_content, image_type, image_updated_at, created_by, created_at, updated_at, published_at)
+values (${q(id)}, ${q(i.title)}, ${q(i.excerpt)}, ${q(i.body)}, '${i.status}', decode('${svg}', 'base64'), 'image/svg+xml', ${ago(30)}, ${q(ids.user('stf_lea'))}, ${ago(30)}, ${i.publishedDaysAgo == null ? ago(index) : published}, ${published})
+on conflict do nothing;`);
+  i.productIds.forEach((pid, position) => emit(`insert into inspiration_product (inspiration_id, position, product_id)
+values (${q(id)}, ${position + 1}, ${q(ids.product(pid))}) on conflict do nothing;`));
+}
 
 const target = resolve(import.meta.dirname, '../../src/main/resources/db/dev/afterMigrate.sql');
 writeFileSync(target, out.join('\n') + '\n');
