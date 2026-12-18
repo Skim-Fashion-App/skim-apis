@@ -135,6 +135,20 @@ on conflict do nothing;`);
 values (${q(id)}, ${position + 1}, ${q(ids.product(pid))}) on conflict do nothing;`));
 }
 
+emit('\n-- Demandes sur occasion (module occasions, ADR 0022), reprises du back office ; sans photos (ses visuels sont des SVG)');
+const editorial = await load(backofficeRepo, 'src/services/mock/seed/editorial.ts');
+for (const o of editorial.OCCASIONS) {
+  const id = uuidv5(`occasion:${o.id}`);
+  const r = o.response;
+  emit(`insert into occasion_request (id, subscriber_id, type, occasion_date, budget, description, created_at, answer_message, answered_by, curator_name, answered_at)
+values (${q(id)}, ${q(ids.user(o.subscriberId))}, '${o.type}', current_date + ${o.dateInDays}, ${o.budget}, ${q(o.description)}, ${ago(o.createdDaysAgo)}, ${r ? q(r.message) : 'null'}, ${r ? q(ids.user('stf_lea')) : 'null'}, ${r ? q(r.curatorName) : 'null'}, ${r ? ago(r.answeredDaysAgo) : 'null'})
+on conflict do nothing;`);
+  if (!r) continue;
+  emit(`insert into occasion_option (occasion_id, position, title) values (${q(id)}, 1, '') on conflict do nothing;`);
+  r.productIds.forEach((pid: string, position: number) => emit(`insert into occasion_option_product (occasion_id, option_position, position, product_id)
+values (${q(id)}, 1, ${position + 1}, ${q(ids.product(pid))}) on conflict do nothing;`));
+}
+
 const target = resolve(import.meta.dirname, '../../src/main/resources/db/dev/afterMigrate.sql');
 writeFileSync(target, out.join('\n') + '\n');
 console.log(`${target} : ${out.length} instructions`);
