@@ -44,6 +44,10 @@ tags:
     description: |
       Administration des abonnés et attribution aux curateurs (administrateurs), et demande de Premium
       (envoyée par l'abonné, traitée par un administrateur).
+  - name: Editorial
+    description: |
+      Inspirations de l'accueil : rédigées et publiées par l'équipe (`/editorial`), lues par les abonnés
+      connectés (`/inspirations`). Images stockées par l'API (ADR 0021).
 
 security:
   - sessionCookie: []
@@ -1074,6 +1078,255 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
 
+  # ───────────────────────────── Editorial ─────────────────────────────
+  /api/v1/inspirations:
+    get:
+      tags: [Editorial]
+      operationId: listInspirations
+      summary: Inspirations publiées, de la plus récente à la plus ancienne
+      description: Tout abonné connecté, gratuit ou Premium. Sans les articles, qui ne figurent que sur l'inspiration.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Page d'inspirations.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InspirationSummaryPage' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/inspirations/{inspirationId}:
+    get:
+      tags: [Editorial]
+      operationId: getInspiration
+      summary: Inspiration publiée, avec ses articles visibles pour le profil
+      description: Les articles non visibles avec le profil (genre) sont retirés. Une inspiration non publiée renvoie 404.
+      parameters:
+        - $ref: '#/components/parameters/InspirationId'
+      responses:
+        '200':
+          description: Inspiration.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Inspiration' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/inspirations/{inspirationId}/image:
+    get:
+      tags: [Editorial]
+      operationId: getInspirationImage
+      summary: Image d'une inspiration publiée
+      description: |
+        Une inspiration non publiée renvoie 404.
+        Chemin versionné (`?v=`, ignoré par le serveur) : la réponse est mise en cache sans limite.
+      parameters:
+        - $ref: '#/components/parameters/InspirationId'
+        - name: v
+          in: query
+          required: false
+          description: Version de l'image, reprise de `imageUrl`.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Image.
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+            image/svg+xml: { schema: { type: string, format: binary } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/editorial/inspirations:
+    get:
+      tags: [Editorial]
+      operationId: listInspirationsForStaff
+      summary: Toutes les inspirations, brouillons compris, de la plus récemment modifiée à la plus ancienne
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Page d'inspirations.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InspirationForStaffPage' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Editorial]
+      operationId: createInspiration
+      summary: Crée une inspiration en brouillon, sans image
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InspirationInput' }
+      responses:
+        '201':
+          description: Inspiration créée.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InspirationForStaff' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/editorial/inspirations/{inspirationId}:
+    get:
+      tags: [Editorial]
+      operationId: getInspirationForStaff
+      summary: Inspiration, brouillon ou publiée
+      parameters:
+        - $ref: '#/components/parameters/InspirationId'
+      responses:
+        '200':
+          description: Inspiration.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InspirationForStaff' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Editorial]
+      operationId: updateInspiration
+      summary: Modifie le texte et les articles d'une inspiration, publiée ou non
+      parameters:
+        - $ref: '#/components/parameters/InspirationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InspirationInput' }
+      responses:
+        '200':
+          description: Inspiration modifiée.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InspirationForStaff' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/editorial/inspirations/{inspirationId}/image:
+    get:
+      tags: [Editorial]
+      operationId: getInspirationImageForStaff
+      summary: Image d'une inspiration, brouillon ou publiée
+      description: |
+        Pour l'équipe.
+        Chemin versionné (`?v=`, ignoré par le serveur) : la réponse est mise en cache sans limite.
+      parameters:
+        - $ref: '#/components/parameters/InspirationId'
+        - name: v
+          in: query
+          required: false
+          description: Version de l'image, reprise de `imageUrl`.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Image.
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+            image/svg+xml: { schema: { type: string, format: binary } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Editorial]
+      operationId: uploadInspirationImage
+      summary: Remplace l'image d'une inspiration
+      description: |
+        Corps brut, 2 Mio au plus. Le type annoncé doit correspondre au contenu du fichier
+        (sinon `400 INVALID_INPUT`). Les fronts réduisent l'image avant l'envoi (800 px, JPEG).
+      parameters:
+        - $ref: '#/components/parameters/InspirationId'
+      requestBody:
+        required: true
+        content:
+          image/jpeg: { schema: { type: string, format: binary } }
+          image/png: { schema: { type: string, format: binary } }
+          image/webp: { schema: { type: string, format: binary } }
+      responses:
+        '200':
+          description: Inspiration, avec sa nouvelle image.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InspirationForStaff' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/editorial/inspirations/{inspirationId}/publication:
+    put:
+      tags: [Editorial]
+      operationId: publishInspiration
+      summary: Publie une inspiration (idempotent)
+      parameters:
+        - $ref: '#/components/parameters/InspirationId'
+      responses:
+        '200':
+          description: Inspiration publiée.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InspirationForStaff' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`INSPIRATION_IMAGE_MISSING` : une inspiration ne se publie qu''avec une image.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+    delete:
+      tags: [Editorial]
+      operationId: unpublishInspiration
+      summary: Repasse une inspiration en brouillon (idempotent)
+      parameters:
+        - $ref: '#/components/parameters/InspirationId'
+      responses:
+        '200':
+          description: Inspiration en brouillon.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InspirationForStaff' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/editorial/products:
+    get:
+      tags: [Editorial]
+      operationId: searchProductsForStaff
+      summary: Tout le catalogue, pour composer une inspiration
+      description: Recherche du catalogue sans profil (tous genres, aucune taille), les plus récents d'abord.
+      parameters:
+        - $ref: '#/components/parameters/SearchQuery'
+        - $ref: '#/components/parameters/CategoryFilter'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Page d'articles.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProductForUserPage' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
 components:
   securitySchemes:
     sessionCookie:
@@ -1155,6 +1408,11 @@ components:
       schema: { type: string, format: uuid }
     SubscriberId:
       name: subscriberId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    InspirationId:
+      name: inspirationId
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -1264,6 +1522,7 @@ components:
         - INVALID_CURATOR
         - ALREADY_PREMIUM
         - PREMIUM_REQUEST_CLOSED
+        - INSPIRATION_IMAGE_MISSING
         - INTERNAL_ERROR
 
     # ───── Identity ─────
@@ -2012,3 +2271,81 @@ components:
         firstName: { type: string }
         role: { $ref: '#/components/schemas/StaffRole' }
         createdAt: { type: string, format: date-time }
+
+    # ───── Editorial ─────
+    InspirationStatus:
+      type: string
+      enum: [DRAFT, PUBLISHED]
+    InspirationInput:
+      type: object
+      required: [title, excerpt, body, productIds]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 120 }
+        excerpt: { type: string, minLength: 1, maxLength: 240, description: 'Chapô, affiché dans la liste.' }
+        body: { type: string, maxLength: 5000 }
+        productIds:
+          type: array
+          description: Articles du catalogue, dans l'ordre d'affichage, sans doublon.
+          maxItems: 12
+          items: { type: string, format: uuid }
+    InspirationSummary:
+      type: object
+      required: [id, title, excerpt, imageUrl, publishedAt]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        excerpt: { type: string }
+        imageUrl: { type: string, format: uri-reference, description: 'Chemin relatif à l''API, versionné.' }
+        publishedAt: { type: string, format: date-time }
+    InspirationSummaryPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/InspirationSummary' }
+    Inspiration:
+      type: object
+      required: [id, title, excerpt, body, imageUrl, publishedAt, products]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        excerpt: { type: string }
+        body: { type: string }
+        imageUrl: { type: string, format: uri-reference, description: 'Chemin relatif à l''API, versionné.' }
+        publishedAt: { type: string, format: date-time }
+        products:
+          type: array
+          description: Articles visibles avec le profil, dans l'ordre choisi par l'équipe.
+          items: { $ref: '#/components/schemas/ProductForUser' }
+    InspirationForStaff:
+      type: object
+      required: [id, title, excerpt, body, imageUrl, status, updatedAt, publishedAt, products]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        excerpt: { type: string }
+        body: { type: string }
+        imageUrl:
+          type: string
+          format: uri-reference
+          nullable: true
+          description: 'Chemin relatif à l''API, versionné ; `null` tant qu''aucune image n''a été envoyée.'
+        status: { $ref: '#/components/schemas/InspirationStatus' }
+        updatedAt: { type: string, format: date-time }
+        publishedAt: { type: string, format: date-time, nullable: true }
+        products:
+          type: array
+          description: Articles, dans l'ordre choisi, vus sans profil.
+          items: { $ref: '#/components/schemas/ProductForUser' }
+    InspirationForStaffPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/InspirationForStaff' }
