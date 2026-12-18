@@ -43,3 +43,12 @@ Domaine personnalisé obligatoire, commun aux trois applications (ADR 0006).
 | Back office | Page `/auth/reset?token=…` : le lien d'invitation d'un nouveau membre de l'équipe et le lien de réinitialisation d'un membre de l'équipe y mènent. |
 | Back office | L'état de la semaine d'un abonné est `DRAFT` dès qu'un brouillon est ouvert, même après une publication dans la semaine. |
 | Client | Une fiche article non visible pour le profil (article homme pour un profil femme…) renvoie 404. |
+
+## Demande de Premium (2026-12-04, ADR 0019)
+
+| Front | Changement |
+| --- | --- |
+| Client | Le paywall n'attribue plus le Premium : il envoie une demande (`PUT /me/premium-request`, idempotent), puis affiche son état (`GET /me/premium-request`, `204` sans demande) : « demande envoyée » (`PENDING`), « refusée » (`REFUSED`, nouvel envoi possible). Un compte devenu Premium voit `GRANTED`, et `GET /me` renvoie `plan: PREMIUM`. Nouvelles clés d'erreur : `ALREADY_PREMIUM`, `PREMIUM_REQUEST_CLOSED`. |
+| Back office | Nouvelle liste des **demandes en attente** pour les administrateurs (`GET /admin/premium-requests`, paginée, de la plus ancienne à la plus récente) : prénom, e-mail, date de la demande, lien vers la fiche de l'abonné (`subscriberId`). |
+| Back office | Deux actions par demande : **accepter** = passer le compte en Premium par la route existante `PUT /admin/subscribers/{id}/subscription` (la demande est close automatiquement) ; **refuser** = `PUT /admin/premium-requests/{requestId}/refusal`. Après l'une ou l'autre, recharger la liste. `409 PREMIUM_REQUEST_CLOSED` : la demande a déjà été acceptée (liste périmée). |
+| Back office | Suggestion d'affichage : un compteur de demandes en attente (`total` de la liste) dans la navigation des administrateurs. |

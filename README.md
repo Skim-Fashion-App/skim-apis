@@ -2,6 +2,8 @@
 
 API de Skim (curation mode) : identité, profil de style, catalogue, drops, curation et équipe. Elle remplacera les backends simulés de l'application client ([`skim-mvp`](https://github.com/t0ubs0n/skim-mvp)) et du back office ([`skim-backoffice-mvp`](https://github.com/t0ubs0n/skim-backoffice-mvp)).
 
+Avancement global (API, application client, back office) : [GitHub Project « Skim — avancement »](https://github.com/orgs/Skim-Fashion-App/projects/1).
+
 - **Contrat** : [`openapi.yaml`](openapi.yaml), source de vérité (contrat d'abord, [ADR 0002](docs/adr/0002-contract-first.md)).
 - **Décisions** : [`DECISIONS.md`](DECISIONS.md) et [`docs/adr/`](docs/adr/).
 - **Conventions pour les contributeurs (et Claude Code)** : [`CLAUDE.md`](CLAUDE.md).
@@ -124,7 +126,7 @@ Pour qu'un échec bloque la fusion, rendre ces trois vérifications obligatoires
 
 ## Périmètre de cette itération
 
-Identité (inscription, connexion, Google, déconnexion, réinitialisation, rôles), profil (quiz en 7 étapes, adresse, langue), catalogue (filtré sur le profil, recherche, filtres, fiche), drops de l'abonné, curation, équipe. Hors périmètre : paiement, panier et commandes, retours, essayage, demandes sur occasion, inspirations, wishlist, dressing, collecte du catalogue, tableau de bord.
+Identité (inscription, connexion, Google, déconnexion, réinitialisation, rôles), profil (quiz en 7 étapes, adresse, langue), catalogue (filtré sur le profil, recherche, filtres, fiche), drops de l'abonné, curation, équipe, demande de Premium (traitée par un administrateur en attendant Stripe, [ADR 0019](docs/adr/0019-demande-de-premium.md)). Hors périmètre : paiement, panier et commandes, retours, essayage, demandes sur occasion, inspirations, wishlist, dressing, collecte du catalogue, tableau de bord.
 
 | Étape | Contenu | État |
 | --- | --- | --- |
@@ -136,6 +138,7 @@ Identité (inscription, connexion, Google, déconnexion, réinitialisation, rôl
 | 5 | `drops` et `curation` : composition, conflits, publication | fait |
 | 6 | `drops` côté abonné : drop en cours, historique, retraits | fait |
 | 7 | Parcours de bout en bout, documentation | fait |
+| 8 | `team` : demande de Premium (envoi par l'abonné, liste et refus par un administrateur) | fait |
 
 ### Avant la production
 
