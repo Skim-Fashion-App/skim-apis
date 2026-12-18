@@ -25,6 +25,7 @@ Les décisions structurantes sont consignées sous forme d'ADR dans [`docs/adr/`
 | [0018](docs/adr/0018-liste-et-fiche-d-administration-des-abonnes.md) | État de la semaine et fiche dans l'administration des abonnés |
 | [0019](docs/adr/0019-demande-de-premium.md) | Demande de Premium |
 | [0021](docs/adr/0021-inspirations-et-images.md) | Inspirations et stockage des images |
+| [0022](docs/adr/0022-demandes-sur-occasion.md) | Demandes sur occasion |
 
 ## Décisions mineures
 
