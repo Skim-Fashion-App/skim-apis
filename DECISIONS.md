@@ -29,6 +29,7 @@ Les décisions structurantes sont consignées sous forme d'ADR dans [`docs/adr/`
 | [0022](docs/adr/0022-demandes-sur-occasion.md) | Demandes sur occasion |
 | [0023](docs/adr/0023-panier.md) | Panier |
 | [0024](docs/adr/0024-commandes-et-paiement-fictif.md) | Commandes et paiement fictif |
+| [0025](docs/adr/0025-essayage-sans-fournisseur.md) | Essayage sans fournisseur |
 
 ## Décisions mineures
 

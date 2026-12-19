@@ -31,7 +31,7 @@ Si `dockerd` ne tourne pas dans un conteneur de développement : `nohup dockerd 
 
 ## Modules (ADR 0004)
 
-- Paquets : `identity`, `profile`, `catalog`, `drops`, `curation`, `team`, `editorial`, `occasions`, `commerce`, `shared`, sous `app.skim.api`.
+- Paquets : `identity`, `profile`, `catalog`, `drops`, `curation`, `team`, `editorial`, `occasions`, `commerce`, `tryon`, `shared`, sous `app.skim.api`.
 - L'API interne d'un module = les types publics de son paquet racine. Tout le reste (entités, dépôts, services internes, contrôleurs) va dans des sous-paquets (`internal`, `web`…).
 - Les dépendances autorisées sont déclarées dans chaque `package-info.java` ; `ModularityTest` les fait respecter. Ne pas élargir une dépendance sans le justifier dans un ADR. Graphe actuel : ADR 0018.
 - `identity :: admin` (lectures avec e-mail) est réservé au module `team`. Ne jamais l'ajouter aux dépendances d'un autre module.
@@ -67,7 +67,7 @@ Si `dockerd` ne tourne pas dans un conteneur de développement : `nohup dockerd 
 - Migrations Flyway versionnées dans `src/main/resources/db/migration` (`V<n>__description.sql`), jamais modifiées une fois poussées.
 - Données de démonstration uniquement dans `db/dev` (rappel `afterMigrate`, idempotent), chargé par le seul profil `dev` (ADR 0015). Ce fichier est **généré** : modifier `scripts/dev-seed/generate.mts` ou `extensions.mts`, puis relancer `npx --yes tsx@4.21.0 scripts/dev-seed/generate.mts ../skim-mvp ../skim-backoffice-mvp`.
 - Un drop publié est immuable jusque dans la base (déclencheurs) : pour semer un drop publié, l'insérer en brouillon, ajouter ses articles, puis le publier.
-- `JdbcClient` et SQL explicite pour `profile`, `catalog`, `drops`, `team`, `editorial`, `occasions`, `commerce` ; JPA pour `identity` (ADR 0017). Hibernate 7 ne sait pas encore convertir le jsonb avec Jackson 3.
+- `JdbcClient` et SQL explicite pour `profile`, `catalog`, `drops`, `team`, `editorial`, `occasions`, `commerce`, `tryon` ; JPA pour `identity` (ADR 0017). Hibernate 7 ne sait pas encore convertir le jsonb avec Jackson 3.
 - `spring.jpa.hibernate.ddl-auto=validate` : le schéma vient de Flyway, jamais d'Hibernate.
 
 ## Langue

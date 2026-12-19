@@ -60,6 +60,11 @@ tags:
     description: |
       Commandes passées depuis le panier, paiement fictif (`/orders`), puis commandées chez chaque enseigne et
       suivies par un administrateur (`/admin/orders`) (ADR 0024).
+  - name: TryOn
+    description: |
+      Essayage virtuel de l'abonné connecté, dans la limite de son quota : 3 essais pour un compte gratuit, 15 par
+      mois civil (UTC) pour un Premium. Sans fournisseur pour l'instant : la photo est contrôlée puis oubliée, et
+      le résultat est l'image de l'article (ADR 0025).
 
 security:
   - sessionCookie: []
@@ -1793,6 +1798,58 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/InvalidTransition' }
 
+  # ───────────────────────────── TryOn ─────────────────────────────
+  /api/v1/try-on/quota:
+    get:
+      tags: [TryOn]
+      operationId: getTryOnQuota
+      summary: Quota d'essayages de l'abonné connecté
+      responses:
+        '200':
+          description: Quota.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TryOnQuota' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/try-on/products/{productId}:
+    post:
+      tags: [TryOn]
+      operationId: tryOnProduct
+      summary: Essaie un article sur la photo envoyée
+      description: |
+        Corps brut, 2 Mio au plus ; le type annoncé doit correspondre au contenu du fichier. Les fronts réduisent
+        la photo avant l'envoi. La photo n'est jamais conservée. Un article invisible pour le profil renvoie 404.
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+      requestBody:
+        required: true
+        content:
+          image/jpeg: { schema: { type: string, format: binary } }
+          image/png: { schema: { type: string, format: binary } }
+          image/webp: { schema: { type: string, format: binary } }
+      responses:
+        '201':
+          description: Résultat de l'essayage, avec le quota à jour.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TryOnResult' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: '`NOT_TRY_ON_ELIGIBLE` : l''article ne se prête pas à l''essayage.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429':
+          description: '`TRY_ON_QUOTA_EXCEEDED` : quota épuisé (voir `GET /api/v1/try-on/quota`).'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
 components:
   securitySchemes:
     sessionCookie:
@@ -2037,6 +2094,8 @@ components:
         - SIZE_UNAVAILABLE
         - CART_EMPTY
         - INVALID_TRANSITION
+        - NOT_TRY_ON_ELIGIBLE
+        - TRY_ON_QUOTA_EXCEEDED
         - INTERNAL_ERROR
 
     # ───── Identity ─────
@@ -3202,3 +3261,33 @@ components:
       required: [retailerOrderNumber]
       properties:
         retailerOrderNumber: { type: string, minLength: 1, maxLength: 50 }
+
+    # ───── TryOn ─────
+    TryOnPeriod:
+      type: string
+      description: '`LIFETIME` : quota du compte gratuit, jamais renouvelé ; `MONTH` : quota Premium du mois civil (UTC).'
+      enum: [LIFETIME, MONTH]
+    TryOnQuota:
+      type: object
+      required: [used, limit, remaining, period, resetsAt]
+      properties:
+        used: { type: integer, minimum: 0 }
+        limit: { type: integer, minimum: 0 }
+        remaining: { type: integer, minimum: 0 }
+        period: { $ref: '#/components/schemas/TryOnPeriod' }
+        resetsAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Début du mois suivant (UTC) pour un Premium ; `null` pour un compte gratuit.
+    TryOnResult:
+      type: object
+      required: [id, productId, imageUrl, createdAt, quota]
+      properties:
+        id: { type: string, format: uuid }
+        productId: { type: string, format: uuid }
+        imageUrl:
+          type: string
+          description: Image du résultat. Sans fournisseur d'essayage, c'est l'image de l'article.
+        createdAt: { type: string, format: date-time }
+        quota: { $ref: '#/components/schemas/TryOnQuota' }

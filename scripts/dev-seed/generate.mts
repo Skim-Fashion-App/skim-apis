@@ -206,6 +206,12 @@ on conflict do nothing;`));
   }
 }
 
+// ───── Essayages (ADR 0025) ─────
+// Quota des comptes de démonstration rendu à chaque démarrage : les parcours e2e du client en consomment un par passage.
+emit('\n-- Essais des abonnés de démonstration remis à zéro');
+const demoSubscribers = [...people.PREMIUM_CUSTOMERS, ...people.FREE_CUSTOMERS].map((c: { id: string }) => q(ids.user(c.id)));
+emit(`delete from try_on where subscriber_id in (${demoSubscribers.join(', ')});`);
+
 const target = resolve(import.meta.dirname, '../../src/main/resources/db/dev/afterMigrate.sql');
 writeFileSync(target, out.join('\n') + '\n');
 console.log(`${target} : ${out.length} instructions`);
