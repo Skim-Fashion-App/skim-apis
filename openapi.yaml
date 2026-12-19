@@ -60,6 +60,10 @@ tags:
     description: |
       Commandes passées depuis le panier, paiement fictif (`/orders`), puis commandées chez chaque enseigne et
       suivies par un administrateur (`/admin/orders`) (ADR 0024).
+  - name: Dashboard
+    description: |
+      Vue d'ensemble de l'activité pour les administrateurs : abonnés, commandes, revenus fictifs (en attendant
+      Stripe), croissance et alertes (ADR 0026).
   - name: TryOn
     description: |
       Essayage virtuel de l'abonné connecté, dans la limite de son quota : 3 essais pour un compte gratuit, 15 par
@@ -1842,6 +1846,21 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
 
+  # ───────────────────────────── Dashboard ─────────────────────────────
+  /api/v1/admin/dashboard:
+    get:
+      tags: [Dashboard]
+      operationId: getAdminDashboard
+      summary: Vue d'ensemble de l'activité (administrateurs)
+      responses:
+        '200':
+          description: Tableau de bord.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminDashboard' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
 components:
   securitySchemes:
     sessionCookie:
@@ -3283,3 +3302,68 @@ components:
           description: Image du résultat. Sans fournisseur d'essayage, c'est l'image de l'article.
         createdAt: { type: string, format: date-time }
         quota: { $ref: '#/components/schemas/TryOnQuota' }
+
+    # ───── Dashboard ─────
+    DashboardUsers:
+      type: object
+      required: [total, free, premium, testers]
+      properties:
+        total: { type: integer, minimum: 0, description: Abonnés (équipe exclue). }
+        free: { type: integer, minimum: 0 }
+        premium: { type: integer, minimum: 0, description: Premium payants (testeurs exclus). }
+        testers: { type: integer, minimum: 0 }
+    DashboardOrders:
+      type: object
+      required: [total, toPlace, late]
+      properties:
+        total: { type: integer, minimum: 0 }
+        toPlace: { type: integer, minimum: 0, description: Commandes dont au moins une enseigne reste à commander. }
+        late: { type: integer, minimum: 0, description: 'Parmi elles, celles dont le délai de 48 h est dépassé.' }
+    DashboardRevenue:
+      type: object
+      required: [monthlyRecurring, serviceFees, total]
+      properties:
+        monthlyRecurring: { $ref: '#/components/schemas/Cents' }
+        serviceFees: { $ref: '#/components/schemas/Cents' }
+        total: { $ref: '#/components/schemas/Cents' }
+    WeeklyGrowthPoint:
+      type: object
+      required: [weekOf, newFree, newPremium]
+      properties:
+        weekOf: { type: string, format: date, description: Lundi de la semaine (heure de Paris). }
+        newFree: { type: integer, minimum: 0 }
+        newPremium: { type: integer, minimum: 0 }
+    DashboardAlertType:
+      type: string
+      description: |
+        Par ordre de priorité : `ORDER_LATE` (délai de commande dépassé), `ORDER_SOON` (moins de 12 h),
+        `OCCASION_PENDING` (demande sur occasion sans réponse).
+      enum: [ORDER_LATE, ORDER_SOON, OCCASION_PENDING]
+    DashboardAlert:
+      type: object
+      required: [type, refId, subject, dueAt]
+      properties:
+        type: { $ref: '#/components/schemas/DashboardAlertType' }
+        refId: { type: string, format: uuid, description: Identifiant de la commande ou de la demande. }
+        subject: { type: string, description: Numéro de la commande ou prénom de l'abonné. }
+        dueAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Échéance de commande, ou jour de l'occasion (minuit, heure de Paris).
+    AdminDashboard:
+      type: object
+      required: [users, orders, revenue, orderVolume, averageBasket, growth, alerts]
+      properties:
+        users: { $ref: '#/components/schemas/DashboardUsers' }
+        orders: { $ref: '#/components/schemas/DashboardOrders' }
+        revenue: { $ref: '#/components/schemas/DashboardRevenue' }
+        orderVolume: { $ref: '#/components/schemas/Cents' }
+        averageBasket: { $ref: '#/components/schemas/Cents' }
+        growth:
+          type: array
+          description: Les 8 dernières semaines, la plus ancienne d'abord, la semaine en cours comprise.
+          items: { $ref: '#/components/schemas/WeeklyGrowthPoint' }
+        alerts:
+          type: array
+          items: { $ref: '#/components/schemas/DashboardAlert' }
