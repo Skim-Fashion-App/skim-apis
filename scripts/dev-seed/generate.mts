@@ -8,7 +8,7 @@
  * Dates : relatives au premier chargement (now() - interval …).
  */
 import { createHash } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -121,6 +121,96 @@ for (const c of people.FREE_CUSTOMERS) {
 export const context = { people, curation, explanations, clientDrops, demo, emit, q, ago, ids };
 const extensions = await import('./extensions.mts');
 await extensions.default(context);
+
+emit('\n-- Inspirations (module editorial, ADR 0021) : visuels SVG, acceptés par la base seulement');
+const { INSPIRATIONS } = await import('./inspirations.mts');
+for (const [index, i] of INSPIRATIONS.entries()) {
+  const id = uuidv5(`inspiration:${i.id}`);
+  const svg = readFileSync(resolve(import.meta.dirname, 'inspirations', `${i.id}.svg`)).toString('base64');
+  const published = i.publishedDaysAgo == null ? 'null' : ago(i.publishedDaysAgo);
+  emit(`insert into inspiration (id, title, excerpt, body, status, image_content, image_type, image_updated_at, created_by, created_at, updated_at, published_at)
+values (${q(id)}, ${q(i.title)}, ${q(i.excerpt)}, ${q(i.body)}, '${i.status}', decode('${svg}', 'base64'), 'image/svg+xml', ${ago(30)}, ${q(ids.user('stf_lea'))}, ${ago(30)}, ${i.publishedDaysAgo == null ? ago(index) : published}, ${published})
+on conflict do nothing;`);
+  i.productIds.forEach((pid, position) => emit(`insert into inspiration_product (inspiration_id, position, product_id)
+values (${q(id)}, ${position + 1}, ${q(ids.product(pid))}) on conflict do nothing;`));
+}
+
+emit('\n-- Demandes sur occasion (module occasions, ADR 0022), reprises du back office ; sans photos (ses visuels sont des SVG)');
+const editorial = await load(backofficeRepo, 'src/services/mock/seed/editorial.ts');
+for (const o of editorial.OCCASIONS) {
+  const id = uuidv5(`occasion:${o.id}`);
+  const r = o.response;
+  emit(`insert into occasion_request (id, subscriber_id, type, occasion_date, budget, description, created_at, answer_message, answered_by, curator_name, answered_at)
+values (${q(id)}, ${q(ids.user(o.subscriberId))}, '${o.type}', current_date + ${o.dateInDays}, ${o.budget}, ${q(o.description)}, ${ago(o.createdDaysAgo)}, ${r ? q(r.message) : 'null'}, ${r ? q(ids.user('stf_lea')) : 'null'}, ${r ? q(r.curatorName) : 'null'}, ${r ? ago(r.answeredDaysAgo) : 'null'})
+on conflict do nothing;`);
+  if (!r) continue;
+  emit(`insert into occasion_option (occasion_id, position, title) values (${q(id)}, 1, '') on conflict do nothing;`);
+  r.productIds.forEach((pid: string, position: number) => emit(`insert into occasion_option_product (occasion_id, option_position, position, product_id)
+values (${q(id)}, 1, ${position + 1}, ${q(ids.product(pid))}) on conflict do nothing;`));
+}
+
+emit('\n-- Commandes (module commerce, ADR 0024), reprises du back office ; dates relatives au premier chargement');
+// Reflet de ShippingOffer.java (tarifs en centimes, seuil de gratuité) : à garder aligné.
+const SHIPPING: Record<string, Record<string, [price: number, freeAbove: number | null]>> = {
+  ASOS: { HOME_STANDARD: [449, 4500], RELAY_STANDARD: [449, 4500], HOME_EXPRESS: [795, 7000] },
+  ZARA: { STORE_PICKUP: [0, null], HOME_STANDARD: [295, null], RELAY_STANDARD: [195, null], HOME_EXPRESS: [995, null] },
+  UNIQLO: { STORE_PICKUP: [0, null], HOME_STANDARD: [595, 6000], RELAY_STANDARD: [395, 6000], HOME_EXPRESS: [995, null] },
+};
+const PICKUP_POINTS: Record<string, [name: string, address: string]> = {
+  'relay-1': ['Relais — Tabac du Marché', '12 rue de la Démo, 75011 Paris'],
+  'relay-2': ['Relais — Presse Saint-Maur', '48 avenue Fictive, 75011 Paris'],
+  'relay-3': ['Relais — Épicerie des Arts', '3 place Imaginaire, 75003 Paris'],
+  ...Object.fromEntries(['Zara', 'Uniqlo'].flatMap((brand) => [
+    [`${brand.toLowerCase()}-store-1`, [`${brand} — Paris Centre`, '1 rue de la Démo, 75001 Paris']],
+    [`${brand.toLowerCase()}-store-2`, [`${brand} — Paris Rive Gauche`, '20 boulevard Fictif, 75006 Paris']],
+  ])),
+};
+/** UUID.nameUUIDFromBytes de Java (v3, MD5) : identifiant des points de retrait de ShippingOffer. */
+function javaNameUuid(name: string): string {
+  const h = createHash('md5').update(name, 'utf8').digest();
+  h[6] = (h[6]! & 0x0f) | 0x30;
+  h[8] = (h[8]! & 0x3f) | 0x80;
+  const hex = h.toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+const commerce = await load(backofficeRepo, 'src/services/mock/seed/commerce.ts');
+const price = (productId: string) => catalogData.CATALOG.find((p: unknown[]) => p[0] === productId)![6] as number;
+const hoursAgo = (h: number) => `now() - interval '${h} hours'`;
+const premiumIds = new Set(people.PREMIUM_CUSTOMERS.map((c: { id: string }) => c.id));
+for (const o of commerce.ORDER_SEEDS) {
+  const id = uuidv5(`order:${o.id}`);
+  const customer = [...people.PREMIUM_CUSTOMERS, ...people.FREE_CUSTOMERS].find((c: { id: string }) => c.id === o.customerId);
+  const groups = o.retailers.map((r: { retailer: string; optionId: string; lines: [string, string][] }) => {
+    const subtotal = r.lines.reduce((sum, [pid]) => sum + price(pid), 0);
+    const [shippingPrice, freeAbove] = SHIPPING[r.retailer]![r.optionId.split('-').slice(1).join('-')]!;
+    return { ...r, subtotal, shippingCost: freeAbove !== null && subtotal >= freeAbove ? 0 : shippingPrice };
+  });
+  const itemsSubtotal = groups.reduce((n: number, g: { subtotal: number }) => n + g.subtotal, 0);
+  const shippingTotal = groups.reduce((n: number, g: { shippingCost: number }) => n + g.shippingCost, 0);
+  const serviceFee = premiumIds.has(o.customerId) ? 0 : 499;
+  const created = o.createdHoursAgo;
+  emit(`insert into customer_order (id, number, subscriber_id, created_at, items_subtotal, shipping_total, service_fee, total, full_name, line1, line2, postal_code, city)
+values (${q(id)}, 'SK-' || to_char(${hoursAgo(created)}, 'YYMMDD') || '-' || lpad(nextval('customer_order_number')::text, 5, '0'), ${q(ids.user(o.customerId))}, ${hoursAgo(created)}, ${itemsSubtotal}, ${shippingTotal}, ${serviceFee}, ${itemsSubtotal + shippingTotal + serviceFee}, ${q(customer.firstName)}, ${q(o.address.line1)}, null, ${q(o.address.postalCode)}, ${q(o.address.city)})
+on conflict do nothing;`);
+  for (const g of groups) {
+    const key = g.pickupPointId?.replace(/^pp-/, '').toLowerCase();
+    const point = key ? PICKUP_POINTS[key]! : null;
+    const at = (h?: number) => (h === undefined ? 'null' : hoursAgo(created - h));
+    const placedBy = g.placedBy ? people.STAFF.find((s: { firstName: string }) => s.firstName === g.placedBy) : null;
+    emit(`insert into retailer_order (order_id, retailer, subtotal, shipping_mode, pickup_point_id, pickup_point_name, pickup_point_address, shipping_cost, status, retailer_order_number, placed_at, placed_by, placed_by_name, shipped_at, delivered_at)
+values (${q(id)}, '${g.retailer}', ${g.subtotal}, '${g.optionId.split('-').slice(1).join('-')}', ${key ? q(javaNameUuid(`skim-pickup-${key}`)) : 'null'}, ${q(point?.[0])}, ${q(point?.[1])}, ${g.shippingCost}, '${g.status}', ${q(g.retailerOrderNumber)}, ${at(g.placedAfterHours)}, ${placedBy ? q(ids.user(placedBy.id)) : 'null'}, ${q(g.placedBy)}, ${at(g.shippedAfterHours)}, ${at(g.deliveredAfterHours)})
+on conflict do nothing;`);
+    g.lines.forEach(([pid, size]: [string, string], index: number) => emit(`insert into order_line (id, order_id, retailer, position, product_id, brand, name, image_url, price, size)
+select ${q(uuidv5(`order-line:${o.id}-${pid}`))}, ${q(id)}, '${g.retailer}', ${index + 1}, p.id, p.brand, p.name, p.image_url, p.price_cents, ${q(size)} from product p where p.id = ${q(ids.product(pid))}
+on conflict do nothing;`));
+  }
+}
+
+// ───── Essayages (ADR 0025) ─────
+// Quota des comptes de démonstration rendu à chaque démarrage : les parcours e2e du client en consomment un par passage.
+emit('\n-- Essais des abonnés de démonstration remis à zéro');
+const demoSubscribers = [...people.PREMIUM_CUSTOMERS, ...people.FREE_CUSTOMERS].map((c: { id: string }) => q(ids.user(c.id)));
+emit(`delete from try_on where subscriber_id in (${demoSubscribers.join(', ')});`);
 
 const target = resolve(import.meta.dirname, '../../src/main/resources/db/dev/afterMigrate.sql');
 writeFileSync(target, out.join('\n') + '\n');

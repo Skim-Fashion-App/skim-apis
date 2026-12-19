@@ -36,7 +36,7 @@ class ContractImplementationTest {
                     .forEach(i -> implemented.add(i.getSimpleName()));
         }
 
-        assertThat(contract).as("interfaces générées").hasSize(6).containsAll(PENDING);
+        assertThat(contract).as("interfaces générées").hasSize(12).containsAll(PENDING);
         assertThat(implemented).as("interfaces implémentées encore marquées en attente").noneMatch(PENDING::contains);
         assertThat(contract).as("interfaces ni implémentées ni en attente")
                 .allMatch(name -> implemented.contains(name) || PENDING.contains(name));

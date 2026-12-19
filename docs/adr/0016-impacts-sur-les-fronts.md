@@ -52,3 +52,17 @@ Domaine personnalisé obligatoire, commun aux trois applications (ADR 0006).
 | Back office | Nouvelle liste des **demandes en attente** pour les administrateurs (`GET /admin/premium-requests`, paginée, de la plus ancienne à la plus récente) : prénom, e-mail, date de la demande, lien vers la fiche de l'abonné (`subscriberId`). |
 | Back office | Deux actions par demande : **accepter** = passer le compte en Premium par la route existante `PUT /admin/subscribers/{id}/subscription` (la demande est close automatiquement) ; **refuser** = `PUT /admin/premium-requests/{requestId}/refusal`. Après l'une ou l'autre, recharger la liste. `409 PREMIUM_REQUEST_CLOSED` : la demande a déjà été acceptée (liste périmée). |
 | Back office | Suggestion d'affichage : un compteur de demandes en attente (`total` de la liste) dans la navigation des administrateurs. |
+
+## Langue des comptes Google (2026-12-18, ADR 0020)
+
+| Front | Changement |
+| --- | --- |
+| Client | Le lien « Continuer avec Google » porte la langue de l'interface : `/api/v1/auth/oauth2/authorization/google?language=fr\|en`. Elle ne s'applique qu'à un compte créé par cette connexion. |
+
+## Inspirations (2026-12-18, ADR 0021)
+
+| Front | Changement |
+| --- | --- |
+| Les deux | `imageUrl` est un chemin relatif à l'API (`/api/v1/…/image?v=…`) : le résoudre contre l'URL de l'API (`new URL(imageUrl, API_URL)`). Les images demandent la session (cookie). |
+| Client | Liste paginée `GET /inspirations` (sans articles) ; détail `GET /inspirations/{id}`, articles déjà filtrés sur le profil. Tout abonné connecté, gratuit ou Premium. |
+| Back office | `GET/POST /editorial/inspirations`, `GET/PUT /editorial/inspirations/{id}` (texte et articles), `PUT …/image` (corps brut JPEG, PNG ou WebP, 2 Mio), `PUT`/`DELETE …/publication`. Une inspiration se crée en brouillon et ne se publie qu'avec une image (`409 INSPIRATION_IMAGE_MISSING`). Un visuel de substitution est converti en JPEG par le navigateur, puis envoyé comme une image. Recherche de tout le catalogue : `GET /editorial/products?q&category`. |

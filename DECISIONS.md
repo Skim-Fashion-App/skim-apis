@@ -24,6 +24,13 @@ Les décisions structurantes sont consignées sous forme d'ADR dans [`docs/adr/`
 | [0017](docs/adr/0017-vues-du-contrat-et-dependances.md) | Vues du contrat partagées entre modules, dépendances finales |
 | [0018](docs/adr/0018-liste-et-fiche-d-administration-des-abonnes.md) | État de la semaine et fiche dans l'administration des abonnés |
 | [0019](docs/adr/0019-demande-de-premium.md) | Demande de Premium |
+| [0020](docs/adr/0020-langue-des-comptes-google.md) | Langue des comptes créés par Google |
+| [0021](docs/adr/0021-inspirations-et-images.md) | Inspirations et stockage des images |
+| [0022](docs/adr/0022-demandes-sur-occasion.md) | Demandes sur occasion |
+| [0023](docs/adr/0023-panier.md) | Panier |
+| [0024](docs/adr/0024-commandes-et-paiement-fictif.md) | Commandes et paiement fictif |
+| [0025](docs/adr/0025-essayage-sans-fournisseur.md) | Essayage sans fournisseur |
+| [0026](docs/adr/0026-tableau-de-bord.md) | Tableau de bord des administrateurs |
 | [0027](docs/adr/0027-envoi-des-e-mails-par-smtp.md) | Envoi des e-mails par SMTP |
 
 ## Décisions mineures

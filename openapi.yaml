@@ -44,6 +44,31 @@ tags:
     description: |
       Administration des abonnés et attribution aux curateurs (administrateurs), et demande de Premium
       (envoyée par l'abonné, traitée par un administrateur).
+  - name: Editorial
+    description: |
+      Inspirations de l'accueil : rédigées et publiées par l'équipe (`/editorial`), lues par les abonnés
+      connectés (`/inspirations`). Images stockées par l'API (ADR 0021).
+  - name: Occasions
+    description: |
+      Demandes sur occasion des abonnés Premium (`/occasions`), traitées par le curateur attribué ou un
+      administrateur (`/curation/occasions`). Photos stockées par l'API (ADR 0022).
+  - name: Cart
+    description: |
+      Panier de l'abonné connecté, quel que soit son forfait : articles regroupés par enseigne, livraison choisie
+      par enseigne, frais de service offerts au Premium (ADR 0023).
+  - name: Orders
+    description: |
+      Commandes passées depuis le panier, paiement fictif (`/orders`), puis commandées chez chaque enseigne et
+      suivies par un administrateur (`/admin/orders`) (ADR 0024).
+  - name: Dashboard
+    description: |
+      Vue d'ensemble de l'activité pour les administrateurs : abonnés, commandes, revenus fictifs (en attendant
+      Stripe), croissance et alertes (ADR 0026).
+  - name: TryOn
+    description: |
+      Essayage virtuel de l'abonné connecté, dans la limite de son quota : 3 essais pour un compte gratuit, 15 par
+      mois civil (UTC) pour un Premium. Sans fournisseur pour l'instant : la photo est contrôlée puis oubliée, et
+      le résultat est l'image de l'article (ADR 0025).
 
 security:
   - sessionCookie: []
@@ -140,6 +165,14 @@ paths:
         Codes d'erreur possibles en retour : `GOOGLE_EMAIL_NOT_VERIFIED`, `GOOGLE_SIGN_IN_FAILED`,
         `GOOGLE_NOT_ALLOWED_FOR_STAFF`.
       security: []
+      parameters:
+        - name: language
+          in: query
+          required: false
+          description: |
+            Langue de l'application client, appliquée seulement si la connexion crée un compte.
+            Absente ou inconnue : langue de la locale Google, sinon `fr`.
+          schema: { $ref: '#/components/schemas/Language' }
       responses:
         '302':
           description: Redirection vers Google.
@@ -1074,6 +1107,768 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
 
+  # ───────────────────────────── Editorial ─────────────────────────────
+  /api/v1/inspirations:
+    get:
+      tags: [Editorial]
+      operationId: listInspirations
+      summary: Inspirations publiées, de la plus récente à la plus ancienne
+      description: Tout abonné connecté, gratuit ou Premium. Sans les articles, qui ne figurent que sur l'inspiration.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Page d'inspirations.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InspirationSummaryPage' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/inspirations/{inspirationId}:
+    get:
+      tags: [Editorial]
+      operationId: getInspiration
+      summary: Inspiration publiée, avec ses articles visibles pour le profil
+      description: Les articles non visibles avec le profil (genre) sont retirés. Une inspiration non publiée renvoie 404.
+      parameters:
+        - $ref: '#/components/parameters/InspirationId'
+      responses:
+        '200':
+          description: Inspiration.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Inspiration' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/inspirations/{inspirationId}/image:
+    get:
+      tags: [Editorial]
+      operationId: getInspirationImage
+      summary: Image d'une inspiration publiée
+      description: |
+        Une inspiration non publiée renvoie 404.
+        Chemin versionné (`?v=`, ignoré par le serveur) : la réponse est mise en cache sans limite.
+      parameters:
+        - $ref: '#/components/parameters/InspirationId'
+        - name: v
+          in: query
+          required: false
+          description: Version de l'image, reprise de `imageUrl`.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Image.
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+            image/svg+xml: { schema: { type: string, format: binary } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/editorial/inspirations:
+    get:
+      tags: [Editorial]
+      operationId: listInspirationsForStaff
+      summary: Toutes les inspirations, brouillons compris, de la plus récemment modifiée à la plus ancienne
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Page d'inspirations.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InspirationForStaffPage' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Editorial]
+      operationId: createInspiration
+      summary: Crée une inspiration en brouillon, sans image
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InspirationInput' }
+      responses:
+        '201':
+          description: Inspiration créée.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InspirationForStaff' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/editorial/inspirations/{inspirationId}:
+    get:
+      tags: [Editorial]
+      operationId: getInspirationForStaff
+      summary: Inspiration, brouillon ou publiée
+      parameters:
+        - $ref: '#/components/parameters/InspirationId'
+      responses:
+        '200':
+          description: Inspiration.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InspirationForStaff' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Editorial]
+      operationId: updateInspiration
+      summary: Modifie le texte et les articles d'une inspiration, publiée ou non
+      parameters:
+        - $ref: '#/components/parameters/InspirationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InspirationInput' }
+      responses:
+        '200':
+          description: Inspiration modifiée.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InspirationForStaff' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/editorial/inspirations/{inspirationId}/image:
+    get:
+      tags: [Editorial]
+      operationId: getInspirationImageForStaff
+      summary: Image d'une inspiration, brouillon ou publiée
+      description: |
+        Pour l'équipe.
+        Chemin versionné (`?v=`, ignoré par le serveur) : la réponse est mise en cache sans limite.
+      parameters:
+        - $ref: '#/components/parameters/InspirationId'
+        - name: v
+          in: query
+          required: false
+          description: Version de l'image, reprise de `imageUrl`.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Image.
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+            image/svg+xml: { schema: { type: string, format: binary } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Editorial]
+      operationId: uploadInspirationImage
+      summary: Remplace l'image d'une inspiration
+      description: |
+        Corps brut, 2 Mio au plus. Le type annoncé doit correspondre au contenu du fichier
+        (sinon `400 INVALID_INPUT`). Les fronts réduisent l'image avant l'envoi (800 px, JPEG).
+      parameters:
+        - $ref: '#/components/parameters/InspirationId'
+      requestBody:
+        required: true
+        content:
+          image/jpeg: { schema: { type: string, format: binary } }
+          image/png: { schema: { type: string, format: binary } }
+          image/webp: { schema: { type: string, format: binary } }
+      responses:
+        '200':
+          description: Inspiration, avec sa nouvelle image.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InspirationForStaff' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/editorial/inspirations/{inspirationId}/publication:
+    put:
+      tags: [Editorial]
+      operationId: publishInspiration
+      summary: Publie une inspiration (idempotent)
+      parameters:
+        - $ref: '#/components/parameters/InspirationId'
+      responses:
+        '200':
+          description: Inspiration publiée.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InspirationForStaff' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`INSPIRATION_IMAGE_MISSING` : une inspiration ne se publie qu''avec une image.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+    delete:
+      tags: [Editorial]
+      operationId: unpublishInspiration
+      summary: Repasse une inspiration en brouillon (idempotent)
+      parameters:
+        - $ref: '#/components/parameters/InspirationId'
+      responses:
+        '200':
+          description: Inspiration en brouillon.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InspirationForStaff' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/editorial/products:
+    get:
+      tags: [Editorial]
+      operationId: searchProductsForStaff
+      summary: Tout le catalogue, pour composer une inspiration
+      description: Recherche du catalogue sans profil (tous genres, aucune taille), les plus récents d'abord.
+      parameters:
+        - $ref: '#/components/parameters/SearchQuery'
+        - $ref: '#/components/parameters/CategoryFilter'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Page d'articles.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProductForUserPage' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/occasions:
+    get:
+      tags: [Occasions]
+      operationId: listOccasions
+      summary: Demandes sur occasion de l'abonné Premium connecté, les plus récentes d'abord
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Page de demandes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OccasionPage' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/PremiumRequired' }
+    post:
+      tags: [Occasions]
+      operationId: createOccasion
+      summary: Envoie une demande sur occasion, sans photo
+      description: Les photos s'ajoutent ensuite, une par une (`POST …/photos`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OccasionInput' }
+      responses:
+        '201':
+          description: Demande créée, en attente de réponse.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Occasion' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/PremiumRequired' }
+
+  /api/v1/occasions/{occasionId}:
+    get:
+      tags: [Occasions]
+      operationId: getOccasion
+      summary: Demande sur occasion de l'abonné connecté, avec la réponse du curateur
+      parameters:
+        - $ref: '#/components/parameters/OccasionId'
+      responses:
+        '200':
+          description: Demande.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Occasion' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/PremiumRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/occasions/{occasionId}/photos:
+    post:
+      tags: [Occasions]
+      operationId: addOccasionPhoto
+      summary: Ajoute une photo d'inspiration à une demande en attente
+      description: |
+        Corps brut, 2 Mio au plus, 5 photos par demande (`400 INVALID_INPUT` au-delà). Le type annoncé doit
+        correspondre au contenu du fichier. Les fronts réduisent la photo avant l'envoi (800 px, JPEG).
+      parameters:
+        - $ref: '#/components/parameters/OccasionId'
+      requestBody:
+        required: true
+        content:
+          image/jpeg: { schema: { type: string, format: binary } }
+          image/png: { schema: { type: string, format: binary } }
+          image/webp: { schema: { type: string, format: binary } }
+      responses:
+        '201':
+          description: Demande, avec la nouvelle photo.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Occasion' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/PremiumRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/OccasionAlreadyAnswered' }
+
+  /api/v1/occasions/{occasionId}/photos/{photoId}:
+    get:
+      tags: [Occasions]
+      operationId: getOccasionPhoto
+      summary: Photo d'une demande de l'abonné connecté
+      description: 'Une photo ne change jamais : la réponse est mise en cache sans limite.'
+      parameters:
+        - $ref: '#/components/parameters/OccasionId'
+        - $ref: '#/components/parameters/OccasionPhotoId'
+      responses:
+        '200':
+          description: Photo.
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/PremiumRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/curation/occasions:
+    get:
+      tags: [Occasions]
+      operationId: listOccasionsForStaff
+      summary: Demandes sur occasion du périmètre (ADR 0010)
+      description: |
+        Curateur : demandes de ses abonnés attribués ; administrateur : de tous les abonnés Premium.
+        Les demandes en attente d'abord, de l'occasion la plus proche à la plus lointaine ; puis les demandes
+        répondues, de la plus récente réponse à la plus ancienne.
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/OccasionStatus' }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Page de demandes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OccasionForStaffPage' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/curation/occasions/{occasionId}:
+    get:
+      tags: [Occasions]
+      operationId: getOccasionForStaff
+      summary: Demande sur occasion d'un abonné du périmètre
+      description: Les articles se cherchent pour l'abonné avec `GET /curation/subscribers/{subscriberId}/catalog`.
+      parameters:
+        - $ref: '#/components/parameters/OccasionId'
+      responses:
+        '200':
+          description: Demande.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OccasionForStaff' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/curation/occasions/{occasionId}/photos/{photoId}:
+    get:
+      tags: [Occasions]
+      operationId: getOccasionPhotoForStaff
+      summary: Photo d'une demande d'un abonné du périmètre
+      parameters:
+        - $ref: '#/components/parameters/OccasionId'
+        - $ref: '#/components/parameters/OccasionPhotoId'
+      responses:
+        '200':
+          description: Photo.
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/curation/occasions/{occasionId}/answer:
+    put:
+      tags: [Occasions]
+      operationId: answerOccasion
+      summary: Répond à une demande (une seule fois)
+      description: |
+        Message et options d'articles, chacune avec un titre (facultatif) ; les articles doivent être visibles
+        pour l'abonné. Une demande répondue ne se modifie plus (`409 OCCASION_ALREADY_ANSWERED`).
+      parameters:
+        - $ref: '#/components/parameters/OccasionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OccasionAnswerInput' }
+      responses:
+        '200':
+          description: Demande, avec sa réponse.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OccasionForStaff' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/OccasionAlreadyAnswered' }
+
+  /api/v1/cart:
+    get:
+      tags: [Cart]
+      operationId: getCart
+      summary: Panier de l'abonné connecté
+      description: Une ligne dont l'article n'est plus visible pour l'abonné est retirée du panier.
+      responses:
+        '200':
+          description: Panier, éventuellement vide.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cart' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/cart/lines:
+    post:
+      tags: [Cart]
+      operationId: addCartLine
+      summary: Ajoute un article, dans une taille disponible
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CartLineInput' }
+      responses:
+        '201':
+          description: Panier, avec la nouvelle ligne.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cart' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/CartConflict' }
+
+  /api/v1/cart/lines/{lineId}:
+    delete:
+      tags: [Cart]
+      operationId: removeCartLine
+      summary: Retire une ligne du panier
+      description: Retirer la dernière ligne d'une enseigne efface le choix de livraison de cette enseigne.
+      parameters:
+        - $ref: '#/components/parameters/CartLineId'
+      responses:
+        '200':
+          description: Panier, sans la ligne.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cart' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/cart/shipping/{retailer}:
+    put:
+      tags: [Cart]
+      operationId: selectCartShipping
+      summary: Choisit la livraison d'une enseigne du panier
+      description: |
+        Le mode doit être proposé par l'enseigne ; le point de retrait, s'il est donné, doit appartenir à ce mode
+        (sinon `400 INVALID_INPUT`). Sans point de retrait, le premier du mode est retenu. Une enseigne absente du
+        panier donne `404`.
+      parameters:
+        - name: retailer
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Retailer' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShippingChoiceInput' }
+      responses:
+        '200':
+          description: Panier, avec la livraison choisie.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cart' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/orders:
+    get:
+      tags: [Orders]
+      operationId: listOrders
+      summary: Commandes de l'abonné connecté, les plus récentes d'abord
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Page de commandes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderPage' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Orders]
+      operationId: placeOrder
+      summary: Paie (fictivement) le panier et le transforme en commande
+      description: |
+        Le panier est figé (articles, prix, livraison, frais) puis vidé, dans la même transaction. Panier vide :
+        `409 CART_EMPTY` ; une taille devenue indisponible : `409 SIZE_UNAVAILABLE` (la retirer du panier).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrderInput' }
+      responses:
+        '201':
+          description: Commande payée.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/OrderConflict' }
+
+  /api/v1/orders/{orderId}:
+    get:
+      tags: [Orders]
+      operationId: getOrder
+      summary: Commande de l'abonné connecté
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: Commande.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/admin/orders:
+    get:
+      tags: [Orders]
+      operationId: listOrdersForAdmin
+      summary: Toutes les commandes, les plus récentes d'abord (administrateurs)
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Page de commandes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderForAdminPage' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/admin/orders/{orderId}:
+    get:
+      tags: [Orders]
+      operationId: getOrderForAdmin
+      summary: Commande, avec son suivi par enseigne (administrateurs)
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: Commande.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderForAdmin' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/admin/orders/{orderId}/retailers/{retailer}/placement:
+    put:
+      tags: [Orders]
+      operationId: placeRetailerOrder
+      summary: Enregistre la commande passée chez l'enseigne
+      description: Seulement depuis `TO_PLACE`.
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+        - name: retailer
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Retailer' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RetailerOrderPlacementInput' }
+      responses:
+        '200':
+          description: Commande à jour.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderForAdmin' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InvalidTransition' }
+
+  /api/v1/admin/orders/{orderId}/retailers/{retailer}/shipment:
+    put:
+      tags: [Orders]
+      operationId: shipRetailerOrder
+      summary: Enregistre l'expédition par l'enseigne
+      description: Seulement depuis `PLACED`.
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+        - name: retailer
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Retailer' }
+      responses:
+        '200':
+          description: Commande à jour.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderForAdmin' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InvalidTransition' }
+
+  /api/v1/admin/orders/{orderId}/retailers/{retailer}/delivery:
+    put:
+      tags: [Orders]
+      operationId: deliverRetailerOrder
+      summary: Enregistre la livraison
+      description: Seulement depuis `SHIPPED`.
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+        - name: retailer
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Retailer' }
+      responses:
+        '200':
+          description: Commande à jour.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderForAdmin' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InvalidTransition' }
+
+  # ───────────────────────────── TryOn ─────────────────────────────
+  /api/v1/try-on/quota:
+    get:
+      tags: [TryOn]
+      operationId: getTryOnQuota
+      summary: Quota d'essayages de l'abonné connecté
+      responses:
+        '200':
+          description: Quota.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TryOnQuota' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/try-on/products/{productId}:
+    post:
+      tags: [TryOn]
+      operationId: tryOnProduct
+      summary: Essaie un article sur la photo envoyée
+      description: |
+        Corps brut, 2 Mio au plus ; le type annoncé doit correspondre au contenu du fichier. Les fronts réduisent
+        la photo avant l'envoi. La photo n'est jamais conservée. Un article invisible pour le profil renvoie 404.
+      parameters:
+        - $ref: '#/components/parameters/ProductId'
+      requestBody:
+        required: true
+        content:
+          image/jpeg: { schema: { type: string, format: binary } }
+          image/png: { schema: { type: string, format: binary } }
+          image/webp: { schema: { type: string, format: binary } }
+      responses:
+        '201':
+          description: Résultat de l'essayage, avec le quota à jour.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TryOnResult' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422':
+          description: '`NOT_TRY_ON_ELIGIBLE` : l''article ne se prête pas à l''essayage.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429':
+          description: '`TRY_ON_QUOTA_EXCEEDED` : quota épuisé (voir `GET /api/v1/try-on/quota`).'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  # ───────────────────────────── Dashboard ─────────────────────────────
+  /api/v1/admin/dashboard:
+    get:
+      tags: [Dashboard]
+      operationId: getAdminDashboard
+      summary: Vue d'ensemble de l'activité (administrateurs)
+      responses:
+        '200':
+          description: Tableau de bord.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminDashboard' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
 components:
   securitySchemes:
     sessionCookie:
@@ -1158,8 +1953,50 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    InspirationId:
+      name: inspirationId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    OccasionId:
+      name: occasionId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    OccasionPhotoId:
+      name: photoId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    CartLineId:
+      name: lineId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
 
   responses:
+    OrderConflict:
+      description: '`CART_EMPTY` (panier vide) ou `SIZE_UNAVAILABLE` (une taille du panier est devenue indisponible).'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    InvalidTransition:
+      description: '`INVALID_TRANSITION` : l''action ne correspond pas à l''étape en cours.'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    CartConflict:
+      description: |
+        `CART_FULL` (10 lignes au plus), `ALREADY_IN_CART` (même article dans la même taille) ou `SIZE_UNAVAILABLE`
+        (taille inconnue ou indisponible chez l'enseigne).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
     InvalidInput:
       description: '`INVALID_INPUT` ; `fieldErrors` détaille les champs refusés.'
       content:
@@ -1200,6 +2037,11 @@ components:
           schema: { $ref: '#/components/schemas/Problem' }
     DropLocked:
       description: '`DROP_LOCKED` : le drop n''est plus le drop en cours.'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    OccasionAlreadyAnswered:
+      description: '`OCCASION_ALREADY_ANSWERED` : la demande a déjà reçu une réponse.'
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -1264,6 +2106,15 @@ components:
         - INVALID_CURATOR
         - ALREADY_PREMIUM
         - PREMIUM_REQUEST_CLOSED
+        - INSPIRATION_IMAGE_MISSING
+        - OCCASION_ALREADY_ANSWERED
+        - CART_FULL
+        - ALREADY_IN_CART
+        - SIZE_UNAVAILABLE
+        - CART_EMPTY
+        - INVALID_TRANSITION
+        - NOT_TRY_ON_ELIGIBLE
+        - TRY_ON_QUOTA_EXCEEDED
         - INTERNAL_ERROR
 
     # ───── Identity ─────
@@ -2012,3 +2863,515 @@ components:
         firstName: { type: string }
         role: { $ref: '#/components/schemas/StaffRole' }
         createdAt: { type: string, format: date-time }
+
+    # ───── Editorial ─────
+    InspirationStatus:
+      type: string
+      enum: [DRAFT, PUBLISHED]
+    InspirationInput:
+      type: object
+      required: [title, excerpt, body, productIds]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 120 }
+        excerpt: { type: string, minLength: 1, maxLength: 240, description: 'Chapô, affiché dans la liste.' }
+        body: { type: string, maxLength: 5000 }
+        productIds:
+          type: array
+          description: Articles du catalogue, dans l'ordre d'affichage, sans doublon.
+          maxItems: 12
+          items: { type: string, format: uuid }
+    InspirationSummary:
+      type: object
+      required: [id, title, excerpt, imageUrl, publishedAt]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        excerpt: { type: string }
+        imageUrl: { type: string, format: uri-reference, description: 'Chemin relatif à l''API, versionné.' }
+        publishedAt: { type: string, format: date-time }
+    InspirationSummaryPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/InspirationSummary' }
+    Inspiration:
+      type: object
+      required: [id, title, excerpt, body, imageUrl, publishedAt, products]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        excerpt: { type: string }
+        body: { type: string }
+        imageUrl: { type: string, format: uri-reference, description: 'Chemin relatif à l''API, versionné.' }
+        publishedAt: { type: string, format: date-time }
+        products:
+          type: array
+          description: Articles visibles avec le profil, dans l'ordre choisi par l'équipe.
+          items: { $ref: '#/components/schemas/ProductForUser' }
+    InspirationForStaff:
+      type: object
+      required: [id, title, excerpt, body, imageUrl, status, updatedAt, publishedAt, products]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        excerpt: { type: string }
+        body: { type: string }
+        imageUrl:
+          type: string
+          format: uri-reference
+          nullable: true
+          description: 'Chemin relatif à l''API, versionné ; `null` tant qu''aucune image n''a été envoyée.'
+        status: { $ref: '#/components/schemas/InspirationStatus' }
+        updatedAt: { type: string, format: date-time }
+        publishedAt: { type: string, format: date-time, nullable: true }
+        products:
+          type: array
+          description: Articles, dans l'ordre choisi, vus sans profil.
+          items: { $ref: '#/components/schemas/ProductForUser' }
+    InspirationForStaffPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/InspirationForStaff' }
+
+    # ───── Occasions ─────
+    OccasionType:
+      type: string
+      enum: [WEDDING, JOB_INTERVIEW, PARTY, TRIP, CEREMONY, DATE, OTHER]
+    OccasionStatus:
+      type: string
+      enum: [PENDING, ANSWERED]
+    OccasionInput:
+      type: object
+      required: [type, date, budget, description]
+      properties:
+        type: { $ref: '#/components/schemas/OccasionType' }
+        date: { type: string, format: date, description: 'Date de l''occasion, aujourd''hui au plus tôt (UTC, à un jour près).' }
+        budget: { type: integer, format: int32, minimum: 1, maximum: 1000000, description: 'Budget en centimes d''euro.' }
+        description: { type: string, minLength: 10, maxLength: 1000 }
+    OccasionPhoto:
+      type: object
+      required: [id, url]
+      properties:
+        id: { type: string, format: uuid }
+        url: { type: string, format: uri-reference, description: 'Chemin relatif à l''API.' }
+    OccasionOption:
+      type: object
+      required: [title, products]
+      properties:
+        title: { type: string, description: 'Peut être vide.' }
+        products:
+          type: array
+          description: Articles vus avec le profil de l'abonné, dans l'ordre choisi ; ceux qui ne sont plus visibles sont omis.
+          items: { $ref: '#/components/schemas/ProductForUser' }
+    OccasionResponse:
+      type: object
+      nullable: true
+      description: Réponse du curateur ; `null` tant que la demande est en attente.
+      required: [message, curatorName, answeredAt, options]
+      properties:
+        message: { type: string }
+        curatorName: { type: string }
+        answeredAt: { type: string, format: date-time }
+        options:
+          type: array
+          items: { $ref: '#/components/schemas/OccasionOption' }
+    Occasion:
+      type: object
+      required: [id, type, date, budget, description, photos, status, createdAt, response]
+      properties:
+        id: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/OccasionType' }
+        date: { type: string, format: date }
+        budget: { $ref: '#/components/schemas/Cents' }
+        description: { type: string }
+        photos:
+          type: array
+          items: { $ref: '#/components/schemas/OccasionPhoto' }
+        status: { $ref: '#/components/schemas/OccasionStatus' }
+        createdAt: { type: string, format: date-time }
+        response: { $ref: '#/components/schemas/OccasionResponse' }
+    OccasionPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/Occasion' }
+    OccasionForStaff:
+      type: object
+      description: Demande vue par l'équipe ; ni e-mail ni donnée de livraison (ADR 0010).
+      required: [id, subscriberId, subscriberFirstName, curatorName, type, date, budget, description, photos, status, createdAt, response]
+      properties:
+        id: { type: string, format: uuid }
+        subscriberId: { type: string, format: uuid }
+        subscriberFirstName: { type: string }
+        curatorName: { type: string, nullable: true, description: 'Curateur attribué à l''abonné.' }
+        type: { $ref: '#/components/schemas/OccasionType' }
+        date: { type: string, format: date }
+        budget: { $ref: '#/components/schemas/Cents' }
+        description: { type: string }
+        photos:
+          type: array
+          items: { $ref: '#/components/schemas/OccasionPhoto' }
+        status: { $ref: '#/components/schemas/OccasionStatus' }
+        createdAt: { type: string, format: date-time }
+        response: { $ref: '#/components/schemas/OccasionResponse' }
+    OccasionForStaffPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/OccasionForStaff' }
+    OccasionAnswerInput:
+      type: object
+      required: [message, options]
+      properties:
+        message: { type: string, minLength: 1, maxLength: 2000 }
+        options:
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            required: [title, productIds]
+            properties:
+              title: { type: string, maxLength: 80 }
+              productIds:
+                type: array
+                minItems: 1
+                maxItems: 12
+                items: { type: string, format: uuid }
+
+    # ───── Cart ─────
+    ShippingMode:
+      type: string
+      enum: [HOME_STANDARD, RELAY_STANDARD, HOME_EXPRESS, STORE_PICKUP]
+    PickupPoint:
+      type: object
+      required: [id, name, address]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        address: { type: string }
+    ShippingOption:
+      type: object
+      required: [mode, price, freeAbove, pickupPoints]
+      properties:
+        mode: { $ref: '#/components/schemas/ShippingMode' }
+        price: { $ref: '#/components/schemas/Cents' }
+        freeAbove:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: Sous-total de l'enseigne, en centimes, à partir duquel la livraison est offerte ; `null` si jamais.
+        pickupPoints:
+          type: array
+          description: Points relais ou magasins du mode ; vide pour une livraison à domicile.
+          items: { $ref: '#/components/schemas/PickupPoint' }
+    CartLineSource:
+      type: string
+      description: D'où l'abonné a ajouté l'article (déclaratif, pour la mesure).
+      enum: [CATALOG, DROP, OCCASION]
+    CartLine:
+      type: object
+      required: [id, product, size, source]
+      properties:
+        id: { type: string, format: uuid }
+        product: { $ref: '#/components/schemas/ProductForUser' }
+        size: { type: string }
+        source: { $ref: '#/components/schemas/CartLineSource' }
+    CartGroup:
+      type: object
+      required: [retailer, lines, subtotal, options, selectedMode, selectedPickupPointId, shippingCost, remainingForFreeShipping]
+      properties:
+        retailer: { $ref: '#/components/schemas/Retailer' }
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/CartLine' }
+        subtotal: { $ref: '#/components/schemas/Cents' }
+        options:
+          type: array
+          items: { $ref: '#/components/schemas/ShippingOption' }
+        selectedMode: { $ref: '#/components/schemas/ShippingMode' }
+        selectedPickupPointId: { type: string, format: uuid, nullable: true }
+        shippingCost: { $ref: '#/components/schemas/Cents' }
+        remainingForFreeShipping:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: Reste à atteindre pour la livraison offerte (0 = atteint) ; `null` si le mode est gratuit ou sans seuil.
+    Cart:
+      type: object
+      required: [groups, itemCount, maxItems, itemsSubtotal, shippingTotal, serviceFee, serviceFeeWaived, total]
+      properties:
+        groups:
+          type: array
+          description: Un groupe par enseigne présente, dans l'ordre de l'énumération `Retailer`.
+          items: { $ref: '#/components/schemas/CartGroup' }
+        itemCount: { type: integer, minimum: 0 }
+        maxItems: { type: integer, minimum: 1 }
+        itemsSubtotal: { $ref: '#/components/schemas/Cents' }
+        shippingTotal: { $ref: '#/components/schemas/Cents' }
+        serviceFee: { $ref: '#/components/schemas/Cents' }
+        serviceFeeWaived: { type: boolean, description: Vrai si le panier n'est pas vide et que les frais sont offerts (Premium). }
+        total: { $ref: '#/components/schemas/Cents' }
+    CartLineInput:
+      type: object
+      required: [productId, size, source]
+      properties:
+        productId: { type: string, format: uuid }
+        size: { type: string, minLength: 1, maxLength: 20 }
+        source: { $ref: '#/components/schemas/CartLineSource' }
+    ShippingChoiceInput:
+      type: object
+      required: [mode]
+      properties:
+        mode: { $ref: '#/components/schemas/ShippingMode' }
+        pickupPointId: { type: string, format: uuid, nullable: true }
+
+    # ───── Orders ─────
+    OrderStatus:
+      type: string
+      description: |
+        Avancement vu par l'abonné, celui de l'enseigne la moins avancée : `PAID` tant qu'une enseigne reste à
+        commander, puis `PLACED_WITH_RETAILERS`, `SHIPPED`, `DELIVERED`.
+      enum: [PAID, PLACED_WITH_RETAILERS, SHIPPED, DELIVERED]
+    RetailerOrderStatus:
+      type: string
+      enum: [TO_PLACE, PLACED, SHIPPED, DELIVERED]
+    DeadlineState:
+      type: string
+      nullable: true
+      description: 'Échéance de commande chez les enseignes (48 h après le paiement) : `SOON` à moins de 12 h ; `null` une fois tout commandé.'
+      enum: [OK, SOON, OVERDUE, null]
+    OrderLine:
+      type: object
+      description: Article tel qu'il était au paiement.
+      required: [id, productId, brand, name, imageUrl, price, size]
+      properties:
+        id: { type: string, format: uuid }
+        productId: { type: string, format: uuid }
+        brand: { type: string }
+        name: { type: string }
+        imageUrl: { type: string }
+        price: { $ref: '#/components/schemas/Cents' }
+        size: { type: string }
+    OrderPickupPoint:
+      type: object
+      nullable: true
+      description: Point de retrait retenu au paiement ; `null` pour une livraison à domicile.
+      required: [id, name, address]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        address: { type: string }
+    OrderGroup:
+      type: object
+      required: [retailer, lines, subtotal, shippingMode, pickupPoint, shippingCost, status]
+      properties:
+        retailer: { $ref: '#/components/schemas/Retailer' }
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/OrderLine' }
+        subtotal: { $ref: '#/components/schemas/Cents' }
+        shippingMode: { $ref: '#/components/schemas/ShippingMode' }
+        pickupPoint: { $ref: '#/components/schemas/OrderPickupPoint' }
+        shippingCost: { $ref: '#/components/schemas/Cents' }
+        status: { $ref: '#/components/schemas/RetailerOrderStatus' }
+    Order:
+      type: object
+      required: [id, number, createdAt, status, groups, itemsSubtotal, shippingTotal, serviceFee, total, address]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: string, example: SK-261219-00042 }
+        createdAt: { type: string, format: date-time }
+        status: { $ref: '#/components/schemas/OrderStatus' }
+        groups:
+          type: array
+          items: { $ref: '#/components/schemas/OrderGroup' }
+        itemsSubtotal: { $ref: '#/components/schemas/Cents' }
+        shippingTotal: { $ref: '#/components/schemas/Cents' }
+        serviceFee: { $ref: '#/components/schemas/Cents' }
+        total: { $ref: '#/components/schemas/Cents' }
+        address: { $ref: '#/components/schemas/ShippingAddress' }
+    OrderPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/Order' }
+    OrderInput:
+      type: object
+      required: [address]
+      properties:
+        address: { $ref: '#/components/schemas/ShippingAddress' }
+    OrderCustomer:
+      type: object
+      description: Abonné qui a commandé, sans e-mail (consultable dans sa fiche d'administration).
+      required: [id, firstName, plan]
+      properties:
+        id: { type: string, format: uuid }
+        firstName: { type: string }
+        plan: { $ref: '#/components/schemas/Plan' }
+    RetailerOrderForAdmin:
+      type: object
+      required: [retailer, lines, subtotal, shippingMode, pickupPoint, shippingCost, status, retailerOrderNumber, placedAt, placedBy, shippedAt, deliveredAt]
+      properties:
+        retailer: { $ref: '#/components/schemas/Retailer' }
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/OrderLine' }
+        subtotal: { $ref: '#/components/schemas/Cents' }
+        shippingMode: { $ref: '#/components/schemas/ShippingMode' }
+        pickupPoint: { $ref: '#/components/schemas/OrderPickupPoint' }
+        shippingCost: { $ref: '#/components/schemas/Cents' }
+        status: { $ref: '#/components/schemas/RetailerOrderStatus' }
+        retailerOrderNumber: { type: string, nullable: true }
+        placedAt: { type: string, format: date-time, nullable: true }
+        placedBy: { type: string, nullable: true, description: "Prénom, figé, de l'administrateur qui a passé la commande." }
+        shippedAt: { type: string, format: date-time, nullable: true }
+        deliveredAt: { type: string, format: date-time, nullable: true }
+    OrderForAdmin:
+      type: object
+      required: [id, number, customer, createdAt, placeDeadline, deadlineState, status, retailerOrders, itemsSubtotal, shippingTotal, serviceFee, total, address]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: string }
+        customer: { $ref: '#/components/schemas/OrderCustomer' }
+        createdAt: { type: string, format: date-time }
+        placeDeadline: { type: string, format: date-time }
+        deadlineState: { $ref: '#/components/schemas/DeadlineState' }
+        status: { $ref: '#/components/schemas/RetailerOrderStatus' }
+        retailerOrders:
+          type: array
+          items: { $ref: '#/components/schemas/RetailerOrderForAdmin' }
+        itemsSubtotal: { $ref: '#/components/schemas/Cents' }
+        shippingTotal: { $ref: '#/components/schemas/Cents' }
+        serviceFee: { $ref: '#/components/schemas/Cents' }
+        total: { $ref: '#/components/schemas/Cents' }
+        address: { $ref: '#/components/schemas/ShippingAddress' }
+    OrderForAdminPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/OrderForAdmin' }
+    RetailerOrderPlacementInput:
+      type: object
+      required: [retailerOrderNumber]
+      properties:
+        retailerOrderNumber: { type: string, minLength: 1, maxLength: 50 }
+
+    # ───── TryOn ─────
+    TryOnPeriod:
+      type: string
+      description: '`LIFETIME` : quota du compte gratuit, jamais renouvelé ; `MONTH` : quota Premium du mois civil (UTC).'
+      enum: [LIFETIME, MONTH]
+    TryOnQuota:
+      type: object
+      required: [used, limit, remaining, period, resetsAt]
+      properties:
+        used: { type: integer, minimum: 0 }
+        limit: { type: integer, minimum: 0 }
+        remaining: { type: integer, minimum: 0 }
+        period: { $ref: '#/components/schemas/TryOnPeriod' }
+        resetsAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Début du mois suivant (UTC) pour un Premium ; `null` pour un compte gratuit.
+    TryOnResult:
+      type: object
+      required: [id, productId, imageUrl, createdAt, quota]
+      properties:
+        id: { type: string, format: uuid }
+        productId: { type: string, format: uuid }
+        imageUrl:
+          type: string
+          description: Image du résultat. Sans fournisseur d'essayage, c'est l'image de l'article.
+        createdAt: { type: string, format: date-time }
+        quota: { $ref: '#/components/schemas/TryOnQuota' }
+
+    # ───── Dashboard ─────
+    DashboardUsers:
+      type: object
+      required: [total, free, premium, testers]
+      properties:
+        total: { type: integer, minimum: 0, description: Abonnés (équipe exclue). }
+        free: { type: integer, minimum: 0 }
+        premium: { type: integer, minimum: 0, description: Premium payants (testeurs exclus). }
+        testers: { type: integer, minimum: 0 }
+    DashboardOrders:
+      type: object
+      required: [total, toPlace, late]
+      properties:
+        total: { type: integer, minimum: 0 }
+        toPlace: { type: integer, minimum: 0, description: Commandes dont au moins une enseigne reste à commander. }
+        late: { type: integer, minimum: 0, description: 'Parmi elles, celles dont le délai de 48 h est dépassé.' }
+    DashboardRevenue:
+      type: object
+      required: [monthlyRecurring, serviceFees, total]
+      properties:
+        monthlyRecurring: { $ref: '#/components/schemas/Cents' }
+        serviceFees: { $ref: '#/components/schemas/Cents' }
+        total: { $ref: '#/components/schemas/Cents' }
+    WeeklyGrowthPoint:
+      type: object
+      required: [weekOf, newFree, newPremium]
+      properties:
+        weekOf: { type: string, format: date, description: Lundi de la semaine (heure de Paris). }
+        newFree: { type: integer, minimum: 0 }
+        newPremium: { type: integer, minimum: 0 }
+    DashboardAlertType:
+      type: string
+      description: |
+        Par ordre de priorité : `ORDER_LATE` (délai de commande dépassé), `ORDER_SOON` (moins de 12 h),
+        `OCCASION_PENDING` (demande sur occasion sans réponse).
+      enum: [ORDER_LATE, ORDER_SOON, OCCASION_PENDING]
+    DashboardAlert:
+      type: object
+      required: [type, refId, subject, dueAt]
+      properties:
+        type: { $ref: '#/components/schemas/DashboardAlertType' }
+        refId: { type: string, format: uuid, description: Identifiant de la commande ou de la demande. }
+        subject: { type: string, description: Numéro de la commande ou prénom de l'abonné. }
+        dueAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Échéance de commande, ou jour de l'occasion (minuit, heure de Paris).
+    AdminDashboard:
+      type: object
+      required: [users, orders, revenue, orderVolume, averageBasket, growth, alerts]
+      properties:
+        users: { $ref: '#/components/schemas/DashboardUsers' }
+        orders: { $ref: '#/components/schemas/DashboardOrders' }
+        revenue: { $ref: '#/components/schemas/DashboardRevenue' }
+        orderVolume: { $ref: '#/components/schemas/Cents' }
+        averageBasket: { $ref: '#/components/schemas/Cents' }
+        growth:
+          type: array
+          description: Les 8 dernières semaines, la plus ancienne d'abord, la semaine en cours comprise.
+          items: { $ref: '#/components/schemas/WeeklyGrowthPoint' }
+        alerts:
+          type: array
+          items: { $ref: '#/components/schemas/DashboardAlert' }
