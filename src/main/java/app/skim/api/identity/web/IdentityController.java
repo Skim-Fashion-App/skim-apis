@@ -94,8 +94,9 @@ class IdentityController implements IdentityApi {
         return ResponseEntity.noContent().build();
     }
 
+    /** Atteinte seulement si Google n'est pas configuré : sinon, le filtre OAuth2 traite la route avant. */
     @Override
-    public ResponseEntity<Void> startGoogleSignIn() {
+    public ResponseEntity<Void> startGoogleSignIn(app.skim.contract.model.Language language) {
         throw SkimException.notFound();
     }
 

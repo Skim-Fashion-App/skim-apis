@@ -137,9 +137,12 @@ public class AccountService {
     /**
      * Connexion Google (ADR 0008) : compte déjà lié, sinon rattachement par e-mail vérifié à un compte
      * abonné, sinon création d'un compte abonné. Jamais pour un compte de l'équipe.
+     *
+     * @param requestedLanguage langue de l'application client, appliquée au seul compte créé ; {@code null} :
+     *     langue de la locale Google
      */
     @Transactional
-    public AccountEntity signInWithGoogle(GoogleProfile google) {
+    public AccountEntity signInWithGoogle(GoogleProfile google, Language requestedLanguage) {
         if (!StringUtils.hasText(google.subject())) {
             throw new GoogleSignInRefused(GoogleSignInRefused.Reason.GOOGLE_SIGN_IN_FAILED);
         }
@@ -156,7 +159,8 @@ public class AccountService {
         AccountEntity account = accounts.findByEmail(email)
                 .map(this::refuseStaff)
                 .orElseGet(() -> accounts.saveAndFlush(AccountEntity.newSubscriber(
-                        email, firstNameFrom(google), Language.closestTo(google.locale()), now)));
+                        email, firstNameFrom(google),
+                        requestedLanguage != null ? requestedLanguage : Language.closestTo(google.locale()), now)));
         if (!identities.existsByUserIdAndProvider(account.id(), OAuthIdentityEntity.GOOGLE)) {
             identities.save(new OAuthIdentityEntity(account.id(), OAuthIdentityEntity.GOOGLE, google.subject(), now));
         }

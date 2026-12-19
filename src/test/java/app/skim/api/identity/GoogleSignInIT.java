@@ -117,9 +117,35 @@ class GoogleSignInIT extends IntegrationTest {
         assertThat(client.get("/api/v1/me").send().status()).isEqualTo(401);
     }
 
-    /** Joue le flux complet et renvoie l'adresse de retour vers l'application client. */
+    @Test
+    void newAccountTakesTheLanguageOfTheClientApp() {
+        ApiClient english = newClient();
+        signInWithGoogle(english, new Identity(subject(), uniqueEmail("english"), true, "Sam"), "?language=en");
+        assertThat(english.get("/api/v1/me").send().json().path("language").asString()).isEqualTo("en");
+
+        // Sans langue demandée (ni locale Google) : français.
+        ApiClient french = newClient();
+        signInWithGoogle(french, new Identity(subject(), uniqueEmail("french"), true, "Sam"));
+        assertThat(french.get("/api/v1/me").send().json().path("language").asString()).isEqualTo("fr");
+    }
+
+    @Test
+    void requestedLanguageDoesNotChangeAnExistingAccount() {
+        String email = uniqueEmail("keeps-fr");
+        signUp(newClient(), email);
+
+        ApiClient client = newClient();
+        signInWithGoogle(client, new Identity(subject(), email, true, "Inès"), "?language=en");
+        assertThat(client.get("/api/v1/me").send().json().path("language").asString()).isEqualTo("fr");
+    }
+
     private static URI signInWithGoogle(ApiClient client, Identity identity) {
-        ApiResponse start = client.get("/api/v1/auth/oauth2/authorization/google").send();
+        return signInWithGoogle(client, identity, "");
+    }
+
+    /** Joue le flux complet et renvoie l'adresse de retour vers l'application client. */
+    private static URI signInWithGoogle(ApiClient client, Identity identity, String startQuery) {
+        ApiResponse start = client.get("/api/v1/auth/oauth2/authorization/google" + startQuery).send();
         assertThat(start.status()).isEqualTo(302);
         Map<String, String> query = query(URI.create(start.header("Location").orElseThrow()));
         GOOGLE.willAuthenticate(identity, query.get("nonce"));
