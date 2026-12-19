@@ -52,6 +52,10 @@ tags:
     description: |
       Demandes sur occasion des abonnés Premium (`/occasions`), traitées par le curateur attribué ou un
       administrateur (`/curation/occasions`). Photos stockées par l'API (ADR 0022).
+  - name: Cart
+    description: |
+      Panier de l'abonné connecté, quel que soit son forfait : articles regroupés par enseigne, livraison choisie
+      par enseigne, frais de service offerts au Premium (ADR 0023).
 
 security:
   - sessionCookie: []
@@ -1523,6 +1527,91 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/OccasionAlreadyAnswered' }
 
+  /api/v1/cart:
+    get:
+      tags: [Cart]
+      operationId: getCart
+      summary: Panier de l'abonné connecté
+      description: Une ligne dont l'article n'est plus visible pour l'abonné est retirée du panier.
+      responses:
+        '200':
+          description: Panier, éventuellement vide.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cart' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/cart/lines:
+    post:
+      tags: [Cart]
+      operationId: addCartLine
+      summary: Ajoute un article, dans une taille disponible
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CartLineInput' }
+      responses:
+        '201':
+          description: Panier, avec la nouvelle ligne.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cart' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/CartConflict' }
+
+  /api/v1/cart/lines/{lineId}:
+    delete:
+      tags: [Cart]
+      operationId: removeCartLine
+      summary: Retire une ligne du panier
+      description: Retirer la dernière ligne d'une enseigne efface le choix de livraison de cette enseigne.
+      parameters:
+        - $ref: '#/components/parameters/CartLineId'
+      responses:
+        '200':
+          description: Panier, sans la ligne.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cart' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/cart/shipping/{retailer}:
+    put:
+      tags: [Cart]
+      operationId: selectCartShipping
+      summary: Choisit la livraison d'une enseigne du panier
+      description: |
+        Le mode doit être proposé par l'enseigne ; le point de retrait, s'il est donné, doit appartenir à ce mode
+        (sinon `400 INVALID_INPUT`). Sans point de retrait, le premier du mode est retenu. Une enseigne absente du
+        panier donne `404`.
+      parameters:
+        - name: retailer
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Retailer' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShippingChoiceInput' }
+      responses:
+        '200':
+          description: Panier, avec la livraison choisie.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cart' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
 components:
   securitySchemes:
     sessionCookie:
@@ -1622,8 +1711,20 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    CartLineId:
+      name: lineId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
 
   responses:
+    CartConflict:
+      description: |
+        `CART_FULL` (10 lignes au plus), `ALREADY_IN_CART` (même article dans la même taille) ou `SIZE_UNAVAILABLE`
+        (taille inconnue ou indisponible chez l'enseigne).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
     InvalidInput:
       description: '`INVALID_INPUT` ; `fieldErrors` détaille les champs refusés.'
       content:
@@ -1735,6 +1836,9 @@ components:
         - PREMIUM_REQUEST_CLOSED
         - INSPIRATION_IMAGE_MISSING
         - OCCASION_ALREADY_ANSWERED
+        - CART_FULL
+        - ALREADY_IN_CART
+        - SIZE_UNAVAILABLE
         - INTERNAL_ERROR
 
     # ───── Identity ─────
@@ -2674,3 +2778,90 @@ components:
                 minItems: 1
                 maxItems: 12
                 items: { type: string, format: uuid }
+
+    # ───── Cart ─────
+    ShippingMode:
+      type: string
+      enum: [HOME_STANDARD, RELAY_STANDARD, HOME_EXPRESS, STORE_PICKUP]
+    PickupPoint:
+      type: object
+      required: [id, name, address]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        address: { type: string }
+    ShippingOption:
+      type: object
+      required: [mode, price, freeAbove, pickupPoints]
+      properties:
+        mode: { $ref: '#/components/schemas/ShippingMode' }
+        price: { $ref: '#/components/schemas/Cents' }
+        freeAbove:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: Sous-total de l'enseigne, en centimes, à partir duquel la livraison est offerte ; `null` si jamais.
+        pickupPoints:
+          type: array
+          description: Points relais ou magasins du mode ; vide pour une livraison à domicile.
+          items: { $ref: '#/components/schemas/PickupPoint' }
+    CartLineSource:
+      type: string
+      description: D'où l'abonné a ajouté l'article (déclaratif, pour la mesure).
+      enum: [CATALOG, DROP, OCCASION]
+    CartLine:
+      type: object
+      required: [id, product, size, source]
+      properties:
+        id: { type: string, format: uuid }
+        product: { $ref: '#/components/schemas/ProductForUser' }
+        size: { type: string }
+        source: { $ref: '#/components/schemas/CartLineSource' }
+    CartGroup:
+      type: object
+      required: [retailer, lines, subtotal, options, selectedMode, selectedPickupPointId, shippingCost, remainingForFreeShipping]
+      properties:
+        retailer: { $ref: '#/components/schemas/Retailer' }
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/CartLine' }
+        subtotal: { $ref: '#/components/schemas/Cents' }
+        options:
+          type: array
+          items: { $ref: '#/components/schemas/ShippingOption' }
+        selectedMode: { $ref: '#/components/schemas/ShippingMode' }
+        selectedPickupPointId: { type: string, format: uuid, nullable: true }
+        shippingCost: { $ref: '#/components/schemas/Cents' }
+        remainingForFreeShipping:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: Reste à atteindre pour la livraison offerte (0 = atteint) ; `null` si le mode est gratuit ou sans seuil.
+    Cart:
+      type: object
+      required: [groups, itemCount, maxItems, itemsSubtotal, shippingTotal, serviceFee, serviceFeeWaived, total]
+      properties:
+        groups:
+          type: array
+          description: Un groupe par enseigne présente, dans l'ordre de l'énumération `Retailer`.
+          items: { $ref: '#/components/schemas/CartGroup' }
+        itemCount: { type: integer, minimum: 0 }
+        maxItems: { type: integer, minimum: 1 }
+        itemsSubtotal: { $ref: '#/components/schemas/Cents' }
+        shippingTotal: { $ref: '#/components/schemas/Cents' }
+        serviceFee: { $ref: '#/components/schemas/Cents' }
+        serviceFeeWaived: { type: boolean, description: Vrai si le panier n'est pas vide et que les frais sont offerts (Premium). }
+        total: { $ref: '#/components/schemas/Cents' }
+    CartLineInput:
+      type: object
+      required: [productId, size, source]
+      properties:
+        productId: { type: string, format: uuid }
+        size: { type: string, minLength: 1, maxLength: 20 }
+        source: { $ref: '#/components/schemas/CartLineSource' }
+    ShippingChoiceInput:
+      type: object
+      required: [mode]
+      properties:
+        mode: { $ref: '#/components/schemas/ShippingMode' }
+        pickupPointId: { type: string, format: uuid, nullable: true }

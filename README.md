@@ -126,7 +126,7 @@ Pour qu'un échec bloque la fusion, rendre ces trois vérifications obligatoires
 
 ## Périmètre de cette itération
 
-Identité (inscription, connexion, Google, déconnexion, réinitialisation, rôles), profil (quiz en 7 étapes, adresse, langue), catalogue (filtré sur le profil, recherche, filtres, fiche), drops de l'abonné, curation, équipe, demande de Premium (traitée par un administrateur en attendant Stripe, [ADR 0019](docs/adr/0019-demande-de-premium.md)). Inspirations rédigées par l'équipe ([ADR 0021](docs/adr/0021-inspirations-et-images.md)). Demandes sur occasion des abonnés Premium, avec photos, et réponses de l'équipe ([ADR 0022](docs/adr/0022-demandes-sur-occasion.md)). Hors périmètre : paiement, panier et commandes, retours, essayage, wishlist, dressing, collecte du catalogue, tableau de bord.
+Identité (inscription, connexion, Google, déconnexion, réinitialisation, rôles), profil (quiz en 7 étapes, adresse, langue), catalogue (filtré sur le profil, recherche, filtres, fiche), drops de l'abonné, curation, équipe, demande de Premium (traitée par un administrateur en attendant Stripe, [ADR 0019](docs/adr/0019-demande-de-premium.md)). Inspirations rédigées par l'équipe ([ADR 0021](docs/adr/0021-inspirations-et-images.md)). Demandes sur occasion des abonnés Premium, avec photos, et réponses de l'équipe ([ADR 0022](docs/adr/0022-demandes-sur-occasion.md)). Panier de l'abonné, avec livraison par enseigne ([ADR 0023](docs/adr/0023-panier.md)). Hors périmètre : paiement et commandes, retours, essayage, wishlist, dressing, collecte du catalogue, tableau de bord.
 
 | Étape | Contenu | État |
 | --- | --- | --- |
