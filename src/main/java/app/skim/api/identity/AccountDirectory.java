@@ -1,5 +1,6 @@
 package app.skim.api.identity;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -15,4 +16,7 @@ public interface AccountDirectory {
 
     /** Identifiants de tous les abonnés Premium (testeurs compris). */
     List<UUID> premiumSubscriberIds();
+
+    /** Abonnés par forfait, et inscriptions depuis {@code since} (tableau de bord). */
+    SubscriberStats subscriberStats(Instant since);
 }
