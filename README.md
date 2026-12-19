@@ -150,4 +150,3 @@ Identité (inscription, connexion, Google, déconnexion, réinitialisation, rôl
 - Choisir un fournisseur d'e-mail et renseigner les variables `SKIM_MAIL_*` (SMTP, [ADR 0027](docs/adr/0027-envoi-des-e-mails-par-smtp.md)), avec SPF et DKIM sur le domaine d'expédition.
 - Servir les trois applications sous un domaine commun ([ADR 0006](docs/adr/0006-sessions-csrf-cors.md)).
 - Rendre les vérifications de la CI obligatoires sur `main` (réglage GitHub).
-- Limitation des tentatives en mémoire : à partager (base ou Redis) avant de lancer plusieurs instances ([ADR 0007](docs/adr/0007-mots-de-passe-reinitialisation-limitation.md)).

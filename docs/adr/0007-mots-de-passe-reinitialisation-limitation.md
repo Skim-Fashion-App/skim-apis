@@ -25,7 +25,7 @@
 - Interface `EmailSender` dans `shared`. En `dev` et `test`, l'implémentation écrit dans les journaux (le lien n'apparaît qu'en `dev`).
 - Aucune implémentation n'est fournie en `prod` : l'application refuse de démarrer sans fournisseur configuré, plutôt que d'envoyer les e-mails dans le vide.
 
-**Limitation des tentatives (Bucket4j, en mémoire)**
+**Limitation des tentatives (Bucket4j ; en mémoire, puis partagée en base : ADR 0028)**
 
 | Action | Par e-mail | Par adresse IP |
 | --- | --- | --- |

@@ -1,22 +1,33 @@
 package app.skim.api.shared;
 
 import app.skim.contract.model.ErrorCode;
-import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
 import io.github.bucket4j.Bandwidth;
-import io.github.bucket4j.Bucket;
-import io.github.bucket4j.EstimationProbe;
+import io.github.bucket4j.BucketConfiguration;
 import io.github.bucket4j.ConsumptionProbe;
+import io.github.bucket4j.EstimationProbe;
+import io.github.bucket4j.distributed.BucketProxy;
+import io.github.bucket4j.distributed.ExpirationAfterWriteStrategy;
+import io.github.bucket4j.distributed.jdbc.PrimaryKeyMapper;
+import io.github.bucket4j.postgresql.Bucket4jPostgreSQL;
+import io.github.bucket4j.postgresql.PostgreSQLSelectForUpdateBasedProxyManager;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.HexFormat;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Limitation des tentatives (ADR 0007), en mémoire : valable pour une seule instance de l'API.
+ * Limitation des tentatives (ADR 0007), partagée par toutes les instances de l'API (ADR 0028).
  * Une clé identifie un compteur (par exemple « sign-in:email:ines@example.com ») ; chaque compteur
- * est un seau Bucket4j de {@code limit.attempts} jetons, rechargé intégralement toutes les {@code limit.period}.
+ * est un seau Bucket4j de {@code limit.attempts} jetons, rechargé intégralement toutes les {@code limit.period},
+ * dont l'état est conservé dans la table {@code attempt_bucket}.
  */
 @Component
 public class AttemptLimiter {
@@ -30,10 +41,19 @@ public class AttemptLimiter {
         }
     }
 
-    private final Cache<String, Bucket> buckets = Caffeine.newBuilder()
-            .expireAfterAccess(Duration.ofHours(2))
-            .maximumSize(200_000)
-            .build();
+    /** Lignes supprimées par passage de la purge. */
+    private static final int PURGE_BATCH = 1_000;
+
+    private final PostgreSQLSelectForUpdateBasedProxyManager<String> buckets;
+
+    public AttemptLimiter(DataSource dataSource) {
+        this.buckets = Bucket4jPostgreSQL.selectForUpdateBasedBuilder(dataSource)
+                .primaryKeyMapper(PrimaryKeyMapper.STRING)
+                .table("attempt_bucket")
+                // Une ligne expire une minute après que son seau est redevenu plein : elle ne limite plus rien.
+                .expirationAfterWrite(ExpirationAfterWriteStrategy.basedOnTimeForRefillingBucketUpToMax(Duration.ofMinutes(1)))
+                .build();
+    }
 
     /** Consomme une tentative ; lève {@code 429 TOO_MANY_ATTEMPTS} si la limite est atteinte. */
     public void consume(String key, Limit limit) {
@@ -55,13 +75,32 @@ public class AttemptLimiter {
         bucket(key, limit).tryConsume(1);
     }
 
-    private Bucket bucket(String key, Limit limit) {
-        return buckets.get(key + "|" + limit.attempts() + "/" + limit.period(), k -> Bucket.builder()
+    /** Purge les compteurs expirés ; plusieurs instances peuvent purger en même temps (SKIP LOCKED). */
+    @Scheduled(fixedDelay = 10, timeUnit = TimeUnit.MINUTES)
+    public void purgeExpired() {
+        while (buckets.removeExpired(PURGE_BATCH) == PURGE_BATCH) {
+            // un lot plein : il en reste peut-être d'autres
+        }
+    }
+
+    private BucketProxy bucket(String key, Limit limit) {
+        BucketConfiguration configuration = BucketConfiguration.builder()
                 .addLimit(Bandwidth.builder()
                         .capacity(limit.attempts())
                         .refillIntervally(limit.attempts(), limit.period())
                         .build())
-                .build());
+                .build();
+        return buckets.builder().build(rowId(key + "|" + limit.attempts() + "/" + limit.period()), configuration);
+    }
+
+    /** Empreinte SHA-256 de la clé : l'e-mail ou l'adresse IP qu'elle contient n'est pas stocké en clair. */
+    private static String rowId(String key) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 est garanti par la plateforme Java", e);
+        }
     }
 
     private static SkimException tooManyAttempts(long nanosToWait) {
