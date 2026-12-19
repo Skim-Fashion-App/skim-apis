@@ -4,6 +4,7 @@ import app.skim.api.identity.AccountDirectory;
 import app.skim.api.identity.AccountSummary;
 import app.skim.api.identity.Language;
 import app.skim.api.identity.Plan;
+import app.skim.api.identity.SubscriberStats;
 import app.skim.api.identity.UserRole;
 import app.skim.api.identity.admin.AccountAdministration;
 import app.skim.api.identity.admin.PlanFilter;
@@ -15,7 +16,9 @@ import app.skim.api.shared.SkimException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -62,6 +65,28 @@ class AccountDirectoryService implements AccountDirectory, AccountAdministration
     public List<UUID> premiumSubscriberIds() {
         return jdbc.sql("select id from app_user where role = 'USER' and plan = 'PREMIUM' order by first_name, id")
                 .query(UUID.class).list();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public SubscriberStats subscriberStats(Instant since) {
+        record Counts(int total, int free, int premium, int testers) {}
+        Counts counts = jdbc.sql("""
+                select count(*) as total,
+                       count(*) filter (where plan = 'FREE') as free,
+                       count(*) filter (where plan = 'PREMIUM' and not is_tester) as premium,
+                       count(*) filter (where is_tester) as testers
+                from app_user where role = 'USER'
+                """)
+                .query((rs, n) -> new Counts(rs.getInt("total"), rs.getInt("free"), rs.getInt("premium"), rs.getInt("testers")))
+                .single();
+        List<SubscriberStats.Signup> signups = jdbc.sql(
+                        "select created_at, plan from app_user where role = 'USER' and created_at >= ? order by created_at")
+                .param(OffsetDateTime.ofInstant(since, ZoneOffset.UTC))
+                .query((rs, n) -> new SubscriberStats.Signup(rs.getObject("created_at", OffsetDateTime.class).toInstant(),
+                        Plan.valueOf(rs.getString("plan"))))
+                .list();
+        return new SubscriberStats(counts.total(), counts.free(), counts.premium(), counts.testers(), signups);
     }
 
     // ───── Administration ─────
