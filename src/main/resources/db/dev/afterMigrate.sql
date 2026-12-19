@@ -1275,3 +1275,83 @@ on conflict do nothing;
 insert into occasion_request (id, subscriber_id, type, occasion_date, budget, description, created_at, answer_message, answered_by, curator_name, answered_at)
 values ('73a19ee3-f258-56ab-b1f3-1e9eba737a04', '5c687f5e-0fd2-5db0-987e-2e1f77d71e68', 'CEREMONY', current_date + 20, 18000, 'Baptême de ma nièce, à l''église puis au restaurant. Je ne porte jamais de robe : plutôt un ensemble pantalon, élégant mais confortable pour rester assise longtemps.', now() - interval '2 days 0 minutes', null, null, null, null)
 on conflict do nothing;
+
+-- Commandes (module commerce, ADR 0024), reprises du back office ; dates relatives au premier chargement
+insert into customer_order (id, number, subscriber_id, created_at, items_subtotal, shipping_total, service_fee, total, full_name, line1, line2, postal_code, city)
+values ('f93f9f73-3e70-52e3-ae98-87a65232e32c', 'SK-' || to_char(now() - interval '51 hours', 'YYMMDD') || '-' || lpad(nextval('customer_order_number')::text, 5, '0'), 'a1051759-1677-5116-951c-b571d2aefd7d', now() - interval '51 hours', 10193, 0, 499, 10692, 'Théo', '8 rue des Tanneurs', null, '69002', 'Lyon')
+on conflict do nothing;
+insert into retailer_order (order_id, retailer, subtotal, shipping_mode, pickup_point_id, pickup_point_name, pickup_point_address, shipping_cost, status, retailer_order_number, placed_at, placed_by, placed_by_name, shipped_at, delivered_at)
+values ('f93f9f73-3e70-52e3-ae98-87a65232e32c', 'ASOS', 6598, 'HOME_STANDARD', null, null, null, 0, 'TO_PLACE', null, null, null, null, null, null)
+on conflict do nothing;
+insert into order_line (id, order_id, retailer, position, product_id, brand, name, image_url, price, size)
+select '44400a70-849c-56d7-9179-0572ee2b9b17', 'f93f9f73-3e70-52e3-ae98-87a65232e32c', 'ASOS', 1, p.id, p.brand, p.name, p.image_url, p.price_cents, '42' from product p where p.id = 'ba77d688-4988-504e-bbee-dcc7fa8f0a18'
+on conflict do nothing;
+insert into order_line (id, order_id, retailer, position, product_id, brand, name, image_url, price, size)
+select 'ce6e9c14-e801-54dd-9ae7-52a7601f14a3', 'f93f9f73-3e70-52e3-ae98-87a65232e32c', 'ASOS', 2, p.id, p.brand, p.name, p.image_url, p.price_cents, 'M' from product p where p.id = '75b2b74f-7e4c-5626-9cb3-91ae67023636'
+on conflict do nothing;
+insert into retailer_order (order_id, retailer, subtotal, shipping_mode, pickup_point_id, pickup_point_name, pickup_point_address, shipping_cost, status, retailer_order_number, placed_at, placed_by, placed_by_name, shipped_at, delivered_at)
+values ('f93f9f73-3e70-52e3-ae98-87a65232e32c', 'ZARA', 3595, 'STORE_PICKUP', '4404f590-1da3-3ad8-a702-aeb519359d08', 'Zara — Paris Centre', '1 rue de la Démo, 75001 Paris', 0, 'PLACED', 'ZR-48211907', now() - interval '31 hours', '7289e930-e9af-51b8-81ee-69d371ae7694', 'Axel', null, null)
+on conflict do nothing;
+insert into order_line (id, order_id, retailer, position, product_id, brand, name, image_url, price, size)
+select '662a2170-cf18-5508-982c-f1a13e1d0b88', 'f93f9f73-3e70-52e3-ae98-87a65232e32c', 'ZARA', 1, p.id, p.brand, p.name, p.image_url, p.price_cents, '42' from product p where p.id = 'fd4ab0d4-ff85-51be-98cd-2334ebf43e1d'
+on conflict do nothing;
+insert into customer_order (id, number, subscriber_id, created_at, items_subtotal, shipping_total, service_fee, total, full_name, line1, line2, postal_code, city)
+values ('9ce69fdf-d7d1-55be-8eb6-8b9dddab03c5', 'SK-' || to_char(now() - interval '41 hours', 'YYMMDD') || '-' || lpad(nextval('customer_order_number')::text, 5, '0'), '39fda081-2679-548a-b494-0c4be4d9bc74', now() - interval '41 hours', 5980, 395, 0, 6375, 'Inès', '14 rue de la Roquette', null, '75011', 'Paris')
+on conflict do nothing;
+insert into retailer_order (order_id, retailer, subtotal, shipping_mode, pickup_point_id, pickup_point_name, pickup_point_address, shipping_cost, status, retailer_order_number, placed_at, placed_by, placed_by_name, shipped_at, delivered_at)
+values ('9ce69fdf-d7d1-55be-8eb6-8b9dddab03c5', 'UNIQLO', 5980, 'RELAY_STANDARD', '5470a799-bb92-3400-82d6-6f59ea46624b', 'Relais — Tabac du Marché', '12 rue de la Démo, 75011 Paris', 395, 'TO_PLACE', null, null, null, null, null, null)
+on conflict do nothing;
+insert into order_line (id, order_id, retailer, position, product_id, brand, name, image_url, price, size)
+select '928a0282-917d-587f-903d-adb19689d528', '9ce69fdf-d7d1-55be-8eb6-8b9dddab03c5', 'UNIQLO', 1, p.id, p.brand, p.name, p.image_url, p.price_cents, 'S' from product p where p.id = 'e086e081-d1d7-5c4a-a265-629aab2e591f'
+on conflict do nothing;
+insert into order_line (id, order_id, retailer, position, product_id, brand, name, image_url, price, size)
+select '4b7f9c1f-8ba3-56c3-b32c-ca2fab86de71', '9ce69fdf-d7d1-55be-8eb6-8b9dddab03c5', 'UNIQLO', 2, p.id, p.brand, p.name, p.image_url, p.price_cents, 'TU' from product p where p.id = '8f5dbaa9-15e1-5dc3-816d-f880c28a0fdc'
+on conflict do nothing;
+insert into customer_order (id, number, subscriber_id, created_at, items_subtotal, shipping_total, service_fee, total, full_name, line1, line2, postal_code, city)
+values ('481622d3-f4f0-587b-af4b-b437549fee2a', 'SK-' || to_char(now() - interval '72 hours', 'YYMMDD') || '-' || lpad(nextval('customer_order_number')::text, 5, '0'), '0cd786c8-13ba-5a0b-b412-ba55be5239ec', now() - interval '72 hours', 3999, 795, 0, 4794, 'Nora', '27 quai Saint-Vincent', null, '69001', 'Lyon')
+on conflict do nothing;
+insert into retailer_order (order_id, retailer, subtotal, shipping_mode, pickup_point_id, pickup_point_name, pickup_point_address, shipping_cost, status, retailer_order_number, placed_at, placed_by, placed_by_name, shipped_at, delivered_at)
+values ('481622d3-f4f0-587b-af4b-b437549fee2a', 'ASOS', 3999, 'HOME_EXPRESS', null, null, null, 795, 'PLACED', 'ASOS-993120554', now() - interval '63 hours', '0b0d559c-795d-5f3c-ad8e-3200152678b0', 'Cédric', null, null)
+on conflict do nothing;
+insert into order_line (id, order_id, retailer, position, product_id, brand, name, image_url, price, size)
+select 'da7a426e-5117-5408-8ce0-2f8cb8548925', '481622d3-f4f0-587b-af4b-b437549fee2a', 'ASOS', 1, p.id, p.brand, p.name, p.image_url, p.price_cents, 'S' from product p where p.id = 'b2af5de1-fc8f-55c1-bb17-eb2d8bd364f6'
+on conflict do nothing;
+insert into customer_order (id, number, subscriber_id, created_at, items_subtotal, shipping_total, service_fee, total, full_name, line1, line2, postal_code, city)
+values ('003c5cdb-4750-5bee-bafe-fea089b68c71', 'SK-' || to_char(now() - interval '144 hours', 'YYMMDD') || '-' || lpad(nextval('customer_order_number')::text, 5, '0'), 'bada6588-8810-5f2a-9802-800049e64403', now() - interval '144 hours', 6980, 0, 0, 6980, 'Hugo', '5 rue Esquermoise', null, '59800', 'Lille')
+on conflict do nothing;
+insert into retailer_order (order_id, retailer, subtotal, shipping_mode, pickup_point_id, pickup_point_name, pickup_point_address, shipping_cost, status, retailer_order_number, placed_at, placed_by, placed_by_name, shipped_at, delivered_at)
+values ('003c5cdb-4750-5bee-bafe-fea089b68c71', 'UNIQLO', 6980, 'HOME_STANDARD', null, null, null, 0, 'SHIPPED', 'UQ-20261121-7781', now() - interval '138 hours', '7289e930-e9af-51b8-81ee-69d371ae7694', 'Axel', now() - interval '94 hours', null)
+on conflict do nothing;
+insert into order_line (id, order_id, retailer, position, product_id, brand, name, image_url, price, size)
+select '7b3c4c8b-4387-5e3e-b0a2-527863df8245', '003c5cdb-4750-5bee-bafe-fea089b68c71', 'UNIQLO', 1, p.id, p.brand, p.name, p.image_url, p.price_cents, 'M' from product p where p.id = '64ea4b52-0c73-5109-a01e-dc0627f915b2'
+on conflict do nothing;
+insert into order_line (id, order_id, retailer, position, product_id, brand, name, image_url, price, size)
+select '59359ade-40aa-5d87-adb2-1f1312efc62f', '003c5cdb-4750-5bee-bafe-fea089b68c71', 'UNIQLO', 2, p.id, p.brand, p.name, p.image_url, p.price_cents, 'M' from product p where p.id = '1a352eb1-1209-5988-b046-460f698e3494'
+on conflict do nothing;
+insert into customer_order (id, number, subscriber_id, created_at, items_subtotal, shipping_total, service_fee, total, full_name, line1, line2, postal_code, city)
+values ('e411fce6-0fa5-5e41-8518-89a28a8ffc85', 'SK-' || to_char(now() - interval '288 hours', 'YYMMDD') || '-' || lpad(nextval('customer_order_number')::text, 5, '0'), '39fda081-2679-548a-b494-0c4be4d9bc74', now() - interval '288 hours', 9585, 295, 0, 9880, 'Inès', '14 rue de la Roquette', null, '75011', 'Paris')
+on conflict do nothing;
+insert into retailer_order (order_id, retailer, subtotal, shipping_mode, pickup_point_id, pickup_point_name, pickup_point_address, shipping_cost, status, retailer_order_number, placed_at, placed_by, placed_by_name, shipped_at, delivered_at)
+values ('e411fce6-0fa5-5e41-8518-89a28a8ffc85', 'ZARA', 2595, 'HOME_STANDARD', null, null, null, 295, 'DELIVERED', 'ZR-47750312', now() - interval '284 hours', '0b0d559c-795d-5f3c-ad8e-3200152678b0', 'Cédric', now() - interval '258 hours', now() - interval '208 hours')
+on conflict do nothing;
+insert into order_line (id, order_id, retailer, position, product_id, brand, name, image_url, price, size)
+select 'b9f076dc-1761-57a8-9b71-eeff0c3639f6', 'e411fce6-0fa5-5e41-8518-89a28a8ffc85', 'ZARA', 1, p.id, p.brand, p.name, p.image_url, p.price_cents, 'M' from product p where p.id = 'a21f70c3-f6a6-5f1b-8b54-a8c51cad41ef'
+on conflict do nothing;
+insert into retailer_order (order_id, retailer, subtotal, shipping_mode, pickup_point_id, pickup_point_name, pickup_point_address, shipping_cost, status, retailer_order_number, placed_at, placed_by, placed_by_name, shipped_at, delivered_at)
+values ('e411fce6-0fa5-5e41-8518-89a28a8ffc85', 'UNIQLO', 6990, 'STORE_PICKUP', '705ef545-cb07-3198-a59f-839682b9be2a', 'Uniqlo — Paris Rive Gauche', '20 boulevard Fictif, 75006 Paris', 0, 'DELIVERED', 'UQ-20261115-1204', now() - interval '284 hours', '0b0d559c-795d-5f3c-ad8e-3200152678b0', 'Cédric', now() - interval '262 hours', now() - interval '218 hours')
+on conflict do nothing;
+insert into order_line (id, order_id, retailer, position, product_id, brand, name, image_url, price, size)
+select 'f793a86f-72a6-5d84-9f1c-9ad64298cc52', 'e411fce6-0fa5-5e41-8518-89a28a8ffc85', 'UNIQLO', 1, p.id, p.brand, p.name, p.image_url, p.price_cents, 'S' from product p where p.id = '3178d21f-0c6c-58c8-b775-854a9a455e25'
+on conflict do nothing;
+insert into customer_order (id, number, subscriber_id, created_at, items_subtotal, shipping_total, service_fee, total, full_name, line1, line2, postal_code, city)
+values ('a99348bd-eb74-5074-9b1d-d42028069125', 'SK-' || to_char(now() - interval '360 hours', 'YYMMDD') || '-' || lpad(nextval('customer_order_number')::text, 5, '0'), '052b3465-cae2-55d8-8f35-1329e36a71ac', now() - interval '360 hours', 8798, 0, 499, 9297, 'Lina', '3 allée des Platanes', null, '31000', 'Toulouse')
+on conflict do nothing;
+insert into retailer_order (order_id, retailer, subtotal, shipping_mode, pickup_point_id, pickup_point_name, pickup_point_address, shipping_cost, status, retailer_order_number, placed_at, placed_by, placed_by_name, shipped_at, delivered_at)
+values ('a99348bd-eb74-5074-9b1d-d42028069125', 'ASOS', 8798, 'RELAY_STANDARD', '1d982a30-2a06-317c-8bb2-1e5592b77b1a', 'Relais — Presse Saint-Maur', '48 avenue Fictive, 75011 Paris', 0, 'DELIVERED', 'ASOS-991877302', now() - interval '348 hours', '7289e930-e9af-51b8-81ee-69d371ae7694', 'Axel', now() - interval '320 hours', now() - interval '264 hours')
+on conflict do nothing;
+insert into order_line (id, order_id, retailer, position, product_id, brand, name, image_url, price, size)
+select '741e053f-0c0b-5551-bf02-b5af5f8587ec', 'a99348bd-eb74-5074-9b1d-d42028069125', 'ASOS', 1, p.id, p.brand, p.name, p.image_url, p.price_cents, 'M' from product p where p.id = '86675527-1a41-55dc-834e-17e710bec9ef'
+on conflict do nothing;
+insert into order_line (id, order_id, retailer, position, product_id, brand, name, image_url, price, size)
+select 'bbf3f082-16e2-589a-b734-3dc93f944dc3', 'a99348bd-eb74-5074-9b1d-d42028069125', 'ASOS', 2, p.id, p.brand, p.name, p.image_url, p.price_cents, 'M' from product p where p.id = '7d5ec8a0-05a9-520d-b7ad-f0d135a0484a'
+on conflict do nothing;
