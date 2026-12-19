@@ -53,6 +53,12 @@ Domaine personnalisé obligatoire, commun aux trois applications (ADR 0006).
 | Back office | Deux actions par demande : **accepter** = passer le compte en Premium par la route existante `PUT /admin/subscribers/{id}/subscription` (la demande est close automatiquement) ; **refuser** = `PUT /admin/premium-requests/{requestId}/refusal`. Après l'une ou l'autre, recharger la liste. `409 PREMIUM_REQUEST_CLOSED` : la demande a déjà été acceptée (liste périmée). |
 | Back office | Suggestion d'affichage : un compteur de demandes en attente (`total` de la liste) dans la navigation des administrateurs. |
 
+## Langue des comptes Google (2026-12-18, ADR 0020)
+
+| Front | Changement |
+| --- | --- |
+| Client | Le lien « Continuer avec Google » porte la langue de l'interface : `/api/v1/auth/oauth2/authorization/google?language=fr\|en`. Elle ne s'applique qu'à un compte créé par cette connexion. |
+
 ## Inspirations (2026-12-18, ADR 0021)
 
 | Front | Changement |
