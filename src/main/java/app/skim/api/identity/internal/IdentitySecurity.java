@@ -59,7 +59,7 @@ class IdentitySecurity implements HttpSecurityContributor {
                 .loginPage(GoogleSignInConfiguration.AUTHORIZATION_BASE_URI + "/" + GoogleSignInConfiguration.REGISTRATION_ID)
                 .authorizationEndpoint(endpoint -> endpoint
                         .baseUri(GoogleSignInConfiguration.AUTHORIZATION_BASE_URI)
-                        .authorizationRequestResolver(resolver))
+                        .authorizationRequestResolver(GoogleSignUpLanguage.remembering(resolver)))
                 .redirectionEndpoint(endpoint -> endpoint.baseUri(GoogleSignInConfiguration.CALLBACK_BASE_URI + "/*"))
                 .successHandler(googleHandlers)
                 .failureHandler(googleHandlers));

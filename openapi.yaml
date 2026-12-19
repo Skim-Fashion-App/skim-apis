@@ -165,6 +165,14 @@ paths:
         Codes d'erreur possibles en retour : `GOOGLE_EMAIL_NOT_VERIFIED`, `GOOGLE_SIGN_IN_FAILED`,
         `GOOGLE_NOT_ALLOWED_FOR_STAFF`.
       security: []
+      parameters:
+        - name: language
+          in: query
+          required: false
+          description: |
+            Langue de l'application client, appliquée seulement si la connexion crée un compte.
+            Absente ou inconnue : langue de la locale Google, sinon `fr`.
+          schema: { $ref: '#/components/schemas/Language' }
       responses:
         '302':
           description: Redirection vers Google.
