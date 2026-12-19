@@ -73,4 +73,10 @@ class CartStore {
         jdbc.sql("delete from cart_shipping_choice where subscriber_id = ? and retailer = ?")
                 .params(subscriberId, retailer.name()).update();
     }
+
+    /** Vide le panier (lignes et choix de livraison), une fois commandé. */
+    void clear(UUID subscriberId) {
+        jdbc.sql("delete from cart_line where subscriber_id = ?").param(subscriberId).update();
+        jdbc.sql("delete from cart_shipping_choice where subscriber_id = ?").param(subscriberId).update();
+    }
 }

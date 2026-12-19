@@ -56,6 +56,10 @@ tags:
     description: |
       Panier de l'abonné connecté, quel que soit son forfait : articles regroupés par enseigne, livraison choisie
       par enseigne, frais de service offerts au Premium (ADR 0023).
+  - name: Orders
+    description: |
+      Commandes passées depuis le panier, paiement fictif (`/orders`), puis commandées chez chaque enseigne et
+      suivies par un administrateur (`/admin/orders`) (ADR 0024).
 
 security:
   - sessionCookie: []
@@ -1612,6 +1616,175 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/v1/orders:
+    get:
+      tags: [Orders]
+      operationId: listOrders
+      summary: Commandes de l'abonné connecté, les plus récentes d'abord
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Page de commandes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderPage' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Orders]
+      operationId: placeOrder
+      summary: Paie (fictivement) le panier et le transforme en commande
+      description: |
+        Le panier est figé (articles, prix, livraison, frais) puis vidé, dans la même transaction. Panier vide :
+        `409 CART_EMPTY` ; une taille devenue indisponible : `409 SIZE_UNAVAILABLE` (la retirer du panier).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrderInput' }
+      responses:
+        '201':
+          description: Commande payée.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/OrderConflict' }
+
+  /api/v1/orders/{orderId}:
+    get:
+      tags: [Orders]
+      operationId: getOrder
+      summary: Commande de l'abonné connecté
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: Commande.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/admin/orders:
+    get:
+      tags: [Orders]
+      operationId: listOrdersForAdmin
+      summary: Toutes les commandes, les plus récentes d'abord (administrateurs)
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Page de commandes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderForAdminPage' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/admin/orders/{orderId}:
+    get:
+      tags: [Orders]
+      operationId: getOrderForAdmin
+      summary: Commande, avec son suivi par enseigne (administrateurs)
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: Commande.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderForAdmin' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/admin/orders/{orderId}/retailers/{retailer}/placement:
+    put:
+      tags: [Orders]
+      operationId: placeRetailerOrder
+      summary: Enregistre la commande passée chez l'enseigne
+      description: Seulement depuis `TO_PLACE`.
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+        - name: retailer
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Retailer' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RetailerOrderPlacementInput' }
+      responses:
+        '200':
+          description: Commande à jour.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderForAdmin' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InvalidTransition' }
+
+  /api/v1/admin/orders/{orderId}/retailers/{retailer}/shipment:
+    put:
+      tags: [Orders]
+      operationId: shipRetailerOrder
+      summary: Enregistre l'expédition par l'enseigne
+      description: Seulement depuis `PLACED`.
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+        - name: retailer
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Retailer' }
+      responses:
+        '200':
+          description: Commande à jour.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderForAdmin' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InvalidTransition' }
+
+  /api/v1/admin/orders/{orderId}/retailers/{retailer}/delivery:
+    put:
+      tags: [Orders]
+      operationId: deliverRetailerOrder
+      summary: Enregistre la livraison
+      description: Seulement depuis `SHIPPED`.
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+        - name: retailer
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Retailer' }
+      responses:
+        '200':
+          description: Commande à jour.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderForAdmin' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InvalidTransition' }
+
 components:
   securitySchemes:
     sessionCookie:
@@ -1711,6 +1884,11 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     CartLineId:
       name: lineId
       in: path
@@ -1718,6 +1896,16 @@ components:
       schema: { type: string, format: uuid }
 
   responses:
+    OrderConflict:
+      description: '`CART_EMPTY` (panier vide) ou `SIZE_UNAVAILABLE` (une taille du panier est devenue indisponible).'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    InvalidTransition:
+      description: '`INVALID_TRANSITION` : l''action ne correspond pas à l''étape en cours.'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
     CartConflict:
       description: |
         `CART_FULL` (10 lignes au plus), `ALREADY_IN_CART` (même article dans la même taille) ou `SIZE_UNAVAILABLE`
@@ -1839,6 +2027,8 @@ components:
         - CART_FULL
         - ALREADY_IN_CART
         - SIZE_UNAVAILABLE
+        - CART_EMPTY
+        - INVALID_TRANSITION
         - INTERNAL_ERROR
 
     # ───── Identity ─────
@@ -2865,3 +3055,142 @@ components:
       properties:
         mode: { $ref: '#/components/schemas/ShippingMode' }
         pickupPointId: { type: string, format: uuid, nullable: true }
+
+    # ───── Orders ─────
+    OrderStatus:
+      type: string
+      description: |
+        Avancement vu par l'abonné, celui de l'enseigne la moins avancée : `PAID` tant qu'une enseigne reste à
+        commander, puis `PLACED_WITH_RETAILERS`, `SHIPPED`, `DELIVERED`.
+      enum: [PAID, PLACED_WITH_RETAILERS, SHIPPED, DELIVERED]
+    RetailerOrderStatus:
+      type: string
+      enum: [TO_PLACE, PLACED, SHIPPED, DELIVERED]
+    DeadlineState:
+      type: string
+      nullable: true
+      description: 'Échéance de commande chez les enseignes (48 h après le paiement) : `SOON` à moins de 12 h ; `null` une fois tout commandé.'
+      enum: [OK, SOON, OVERDUE, null]
+    OrderLine:
+      type: object
+      description: Article tel qu'il était au paiement.
+      required: [id, productId, brand, name, imageUrl, price, size]
+      properties:
+        id: { type: string, format: uuid }
+        productId: { type: string, format: uuid }
+        brand: { type: string }
+        name: { type: string }
+        imageUrl: { type: string }
+        price: { $ref: '#/components/schemas/Cents' }
+        size: { type: string }
+    OrderPickupPoint:
+      type: object
+      nullable: true
+      description: Point de retrait retenu au paiement ; `null` pour une livraison à domicile.
+      required: [id, name, address]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        address: { type: string }
+    OrderGroup:
+      type: object
+      required: [retailer, lines, subtotal, shippingMode, pickupPoint, shippingCost, status]
+      properties:
+        retailer: { $ref: '#/components/schemas/Retailer' }
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/OrderLine' }
+        subtotal: { $ref: '#/components/schemas/Cents' }
+        shippingMode: { $ref: '#/components/schemas/ShippingMode' }
+        pickupPoint: { $ref: '#/components/schemas/OrderPickupPoint' }
+        shippingCost: { $ref: '#/components/schemas/Cents' }
+        status: { $ref: '#/components/schemas/RetailerOrderStatus' }
+    Order:
+      type: object
+      required: [id, number, createdAt, status, groups, itemsSubtotal, shippingTotal, serviceFee, total, address]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: string, example: SK-261219-00042 }
+        createdAt: { type: string, format: date-time }
+        status: { $ref: '#/components/schemas/OrderStatus' }
+        groups:
+          type: array
+          items: { $ref: '#/components/schemas/OrderGroup' }
+        itemsSubtotal: { $ref: '#/components/schemas/Cents' }
+        shippingTotal: { $ref: '#/components/schemas/Cents' }
+        serviceFee: { $ref: '#/components/schemas/Cents' }
+        total: { $ref: '#/components/schemas/Cents' }
+        address: { $ref: '#/components/schemas/ShippingAddress' }
+    OrderPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/Order' }
+    OrderInput:
+      type: object
+      required: [address]
+      properties:
+        address: { $ref: '#/components/schemas/ShippingAddress' }
+    OrderCustomer:
+      type: object
+      description: Abonné qui a commandé, sans e-mail (consultable dans sa fiche d'administration).
+      required: [id, firstName, plan]
+      properties:
+        id: { type: string, format: uuid }
+        firstName: { type: string }
+        plan: { $ref: '#/components/schemas/Plan' }
+    RetailerOrderForAdmin:
+      type: object
+      required: [retailer, lines, subtotal, shippingMode, pickupPoint, shippingCost, status, retailerOrderNumber, placedAt, placedBy, shippedAt, deliveredAt]
+      properties:
+        retailer: { $ref: '#/components/schemas/Retailer' }
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/OrderLine' }
+        subtotal: { $ref: '#/components/schemas/Cents' }
+        shippingMode: { $ref: '#/components/schemas/ShippingMode' }
+        pickupPoint: { $ref: '#/components/schemas/OrderPickupPoint' }
+        shippingCost: { $ref: '#/components/schemas/Cents' }
+        status: { $ref: '#/components/schemas/RetailerOrderStatus' }
+        retailerOrderNumber: { type: string, nullable: true }
+        placedAt: { type: string, format: date-time, nullable: true }
+        placedBy: { type: string, nullable: true, description: "Prénom, figé, de l'administrateur qui a passé la commande." }
+        shippedAt: { type: string, format: date-time, nullable: true }
+        deliveredAt: { type: string, format: date-time, nullable: true }
+    OrderForAdmin:
+      type: object
+      required: [id, number, customer, createdAt, placeDeadline, deadlineState, status, retailerOrders, itemsSubtotal, shippingTotal, serviceFee, total, address]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: string }
+        customer: { $ref: '#/components/schemas/OrderCustomer' }
+        createdAt: { type: string, format: date-time }
+        placeDeadline: { type: string, format: date-time }
+        deadlineState: { $ref: '#/components/schemas/DeadlineState' }
+        status: { $ref: '#/components/schemas/RetailerOrderStatus' }
+        retailerOrders:
+          type: array
+          items: { $ref: '#/components/schemas/RetailerOrderForAdmin' }
+        itemsSubtotal: { $ref: '#/components/schemas/Cents' }
+        shippingTotal: { $ref: '#/components/schemas/Cents' }
+        serviceFee: { $ref: '#/components/schemas/Cents' }
+        total: { $ref: '#/components/schemas/Cents' }
+        address: { $ref: '#/components/schemas/ShippingAddress' }
+    OrderForAdminPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/OrderForAdmin' }
+    RetailerOrderPlacementInput:
+      type: object
+      required: [retailerOrderNumber]
+      properties:
+        retailerOrderNumber: { type: string, minLength: 1, maxLength: 50 }
