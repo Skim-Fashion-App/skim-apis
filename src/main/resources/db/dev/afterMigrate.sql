@@ -1246,3 +1246,32 @@ insert into inspiration_product (inspiration_id, position, product_id)
 values ('6e03b57a-d7be-509d-9f00-7abbb6e8116b', 2, 'bebc8338-a031-508f-a7ca-04ec309e75f0') on conflict do nothing;
 insert into inspiration_product (inspiration_id, position, product_id)
 values ('6e03b57a-d7be-509d-9f00-7abbb6e8116b', 3, 'b7efbd66-b0e5-53b3-aa9d-b7d3311011ff') on conflict do nothing;
+
+-- Demandes sur occasion (module occasions, ADR 0022), reprises du back office ; sans photos (ses visuels sont des SVG)
+insert into occasion_request (id, subscriber_id, type, occasion_date, budget, description, created_at, answer_message, answered_by, curator_name, answered_at)
+values ('fb597419-e6ac-5b73-bc14-a89e257e5517', '39fda081-2679-548a-b494-0c4be4d9bc74', 'WEDDING', current_date + 24, 25000, 'Mariage d''un ami proche, cérémonie laïque en extérieur puis dîner. Dress code « chic décontracté ». Je ne veux rien de trop serré, il y aura de la danse.', now() - interval '5 days 0 minutes', 'Bonjour Inès,
+
+Pour un mariage en extérieur, j''ai cherché un équilibre entre élégance et chaleur. Je vous propose une base qui laisse bouger pour la danse, et une pièce plus chaude pour la cérémonie en extérieur.
+
+Le total reste sous votre budget de 250 €, livraison comprise si vous regroupez chez Zara en retrait magasin. Si vous préférez une option plus colorée, dites-le-moi en réponse et j''ajuste.
+
+Léa', 'c508ca2e-749c-5f7a-9d49-341fa6907081', 'Léa', now() - interval '2 days 0 minutes')
+on conflict do nothing;
+insert into occasion_option (occasion_id, position, title) values ('fb597419-e6ac-5b73-bc14-a89e257e5517', 1, '') on conflict do nothing;
+insert into occasion_option_product (occasion_id, option_position, position, product_id)
+values ('fb597419-e6ac-5b73-bc14-a89e257e5517', 1, 1, '43457b30-beb0-5d06-8800-1c52f62343f7') on conflict do nothing;
+insert into occasion_option_product (occasion_id, option_position, position, product_id)
+values ('fb597419-e6ac-5b73-bc14-a89e257e5517', 1, 2, '4b2056a6-6c2f-538a-8751-b6b5fe7c7c00') on conflict do nothing;
+insert into occasion_option_product (occasion_id, option_position, position, product_id)
+values ('fb597419-e6ac-5b73-bc14-a89e257e5517', 1, 3, 'b9257326-e2bc-5ee5-b50c-f06a4cc37d2a') on conflict do nothing;
+insert into occasion_option_product (occasion_id, option_position, position, product_id)
+values ('fb597419-e6ac-5b73-bc14-a89e257e5517', 1, 4, '053054c4-958d-58b1-a677-bd7a24853869') on conflict do nothing;
+insert into occasion_request (id, subscriber_id, type, occasion_date, budget, description, created_at, answer_message, answered_by, curator_name, answered_at)
+values ('c2acc69b-04ce-5ca0-b09b-b0896adc872f', '39fda081-2679-548a-b494-0c4be4d9bc74', 'JOB_INTERVIEW', current_date + 12, 15000, 'Entretien dans une agence de communication. Je veux paraître sérieuse sans avoir l''air déguisée. J''ai déjà un pantalon noir que j''aime beaucoup.', now() - interval '0 days 0 minutes', null, null, null, null)
+on conflict do nothing;
+insert into occasion_request (id, subscriber_id, type, occasion_date, budget, description, created_at, answer_message, answered_by, curator_name, answered_at)
+values ('cfe30495-4ad3-53db-b486-ed056a9fa650', 'a6133fff-c4e8-5e2a-891f-d49b00016357', 'TRIP', current_date + 6, 20000, 'Week-end de trois jours à Lisbonne. Je voyage avec un bagage cabine : je cherche des pièces qui se combinent entre elles, et une tenue un peu habillée pour un dîner.', now() - interval '1 days 0 minutes', null, null, null, null)
+on conflict do nothing;
+insert into occasion_request (id, subscriber_id, type, occasion_date, budget, description, created_at, answer_message, answered_by, curator_name, answered_at)
+values ('73a19ee3-f258-56ab-b1f3-1e9eba737a04', '5c687f5e-0fd2-5db0-987e-2e1f77d71e68', 'CEREMONY', current_date + 20, 18000, 'Baptême de ma nièce, à l''église puis au restaurant. Je ne porte jamais de robe : plutôt un ensemble pantalon, élégant mais confortable pour rester assise longtemps.', now() - interval '2 days 0 minutes', null, null, null, null)
+on conflict do nothing;

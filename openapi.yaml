@@ -48,6 +48,10 @@ tags:
     description: |
       Inspirations de l'accueil : rédigées et publiées par l'équipe (`/editorial`), lues par les abonnés
       connectés (`/inspirations`). Images stockées par l'API (ADR 0021).
+  - name: Occasions
+    description: |
+      Demandes sur occasion des abonnés Premium (`/occasions`), traitées par le curateur attribué ou un
+      administrateur (`/curation/occasions`). Photos stockées par l'API (ADR 0022).
 
 security:
   - sessionCookie: []
@@ -1335,6 +1339,198 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /api/v1/occasions:
+    get:
+      tags: [Occasions]
+      operationId: listOccasions
+      summary: Demandes sur occasion de l'abonné Premium connecté, les plus récentes d'abord
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Page de demandes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OccasionPage' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/PremiumRequired' }
+    post:
+      tags: [Occasions]
+      operationId: createOccasion
+      summary: Envoie une demande sur occasion, sans photo
+      description: Les photos s'ajoutent ensuite, une par une (`POST …/photos`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OccasionInput' }
+      responses:
+        '201':
+          description: Demande créée, en attente de réponse.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Occasion' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/PremiumRequired' }
+
+  /api/v1/occasions/{occasionId}:
+    get:
+      tags: [Occasions]
+      operationId: getOccasion
+      summary: Demande sur occasion de l'abonné connecté, avec la réponse du curateur
+      parameters:
+        - $ref: '#/components/parameters/OccasionId'
+      responses:
+        '200':
+          description: Demande.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Occasion' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/PremiumRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/occasions/{occasionId}/photos:
+    post:
+      tags: [Occasions]
+      operationId: addOccasionPhoto
+      summary: Ajoute une photo d'inspiration à une demande en attente
+      description: |
+        Corps brut, 2 Mio au plus, 5 photos par demande (`400 INVALID_INPUT` au-delà). Le type annoncé doit
+        correspondre au contenu du fichier. Les fronts réduisent la photo avant l'envoi (800 px, JPEG).
+      parameters:
+        - $ref: '#/components/parameters/OccasionId'
+      requestBody:
+        required: true
+        content:
+          image/jpeg: { schema: { type: string, format: binary } }
+          image/png: { schema: { type: string, format: binary } }
+          image/webp: { schema: { type: string, format: binary } }
+      responses:
+        '201':
+          description: Demande, avec la nouvelle photo.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Occasion' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/PremiumRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/OccasionAlreadyAnswered' }
+
+  /api/v1/occasions/{occasionId}/photos/{photoId}:
+    get:
+      tags: [Occasions]
+      operationId: getOccasionPhoto
+      summary: Photo d'une demande de l'abonné connecté
+      description: 'Une photo ne change jamais : la réponse est mise en cache sans limite.'
+      parameters:
+        - $ref: '#/components/parameters/OccasionId'
+        - $ref: '#/components/parameters/OccasionPhotoId'
+      responses:
+        '200':
+          description: Photo.
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/PremiumRequired' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/curation/occasions:
+    get:
+      tags: [Occasions]
+      operationId: listOccasionsForStaff
+      summary: Demandes sur occasion du périmètre (ADR 0010)
+      description: |
+        Curateur : demandes de ses abonnés attribués ; administrateur : de tous les abonnés Premium.
+        Les demandes en attente d'abord, de l'occasion la plus proche à la plus lointaine ; puis les demandes
+        répondues, de la plus récente réponse à la plus ancienne.
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/OccasionStatus' }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Page de demandes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OccasionForStaffPage' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/curation/occasions/{occasionId}:
+    get:
+      tags: [Occasions]
+      operationId: getOccasionForStaff
+      summary: Demande sur occasion d'un abonné du périmètre
+      description: Les articles se cherchent pour l'abonné avec `GET /curation/subscribers/{subscriberId}/catalog`.
+      parameters:
+        - $ref: '#/components/parameters/OccasionId'
+      responses:
+        '200':
+          description: Demande.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OccasionForStaff' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/curation/occasions/{occasionId}/photos/{photoId}:
+    get:
+      tags: [Occasions]
+      operationId: getOccasionPhotoForStaff
+      summary: Photo d'une demande d'un abonné du périmètre
+      parameters:
+        - $ref: '#/components/parameters/OccasionId'
+        - $ref: '#/components/parameters/OccasionPhotoId'
+      responses:
+        '200':
+          description: Photo.
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/curation/occasions/{occasionId}/answer:
+    put:
+      tags: [Occasions]
+      operationId: answerOccasion
+      summary: Répond à une demande (une seule fois)
+      description: |
+        Message et options d'articles, chacune avec un titre (facultatif) ; les articles doivent être visibles
+        pour l'abonné. Une demande répondue ne se modifie plus (`409 OCCASION_ALREADY_ANSWERED`).
+      parameters:
+        - $ref: '#/components/parameters/OccasionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OccasionAnswerInput' }
+      responses:
+        '200':
+          description: Demande, avec sa réponse.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OccasionForStaff' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/OccasionAlreadyAnswered' }
+
 components:
   securitySchemes:
     sessionCookie:
@@ -1424,6 +1620,16 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    OccasionId:
+      name: occasionId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    OccasionPhotoId:
+      name: photoId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
 
   responses:
     InvalidInput:
@@ -1466,6 +1672,11 @@ components:
           schema: { $ref: '#/components/schemas/Problem' }
     DropLocked:
       description: '`DROP_LOCKED` : le drop n''est plus le drop en cours.'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    OccasionAlreadyAnswered:
+      description: '`OCCASION_ALREADY_ANSWERED` : la demande a déjà reçu une réponse.'
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -1531,6 +1742,7 @@ components:
         - ALREADY_PREMIUM
         - PREMIUM_REQUEST_CLOSED
         - INSPIRATION_IMAGE_MISSING
+        - OCCASION_ALREADY_ANSWERED
         - INTERNAL_ERROR
 
     # ───── Identity ─────
@@ -2357,3 +2569,116 @@ components:
             items:
               type: array
               items: { $ref: '#/components/schemas/InspirationForStaff' }
+
+    # ───── Occasions ─────
+    OccasionType:
+      type: string
+      enum: [WEDDING, JOB_INTERVIEW, PARTY, TRIP, CEREMONY, DATE, OTHER]
+    OccasionStatus:
+      type: string
+      enum: [PENDING, ANSWERED]
+    OccasionInput:
+      type: object
+      required: [type, date, budget, description]
+      properties:
+        type: { $ref: '#/components/schemas/OccasionType' }
+        date: { type: string, format: date, description: 'Date de l''occasion, aujourd''hui au plus tôt (UTC, à un jour près).' }
+        budget: { type: integer, format: int32, minimum: 1, maximum: 1000000, description: 'Budget en centimes d''euro.' }
+        description: { type: string, minLength: 10, maxLength: 1000 }
+    OccasionPhoto:
+      type: object
+      required: [id, url]
+      properties:
+        id: { type: string, format: uuid }
+        url: { type: string, format: uri-reference, description: 'Chemin relatif à l''API.' }
+    OccasionOption:
+      type: object
+      required: [title, products]
+      properties:
+        title: { type: string, description: 'Peut être vide.' }
+        products:
+          type: array
+          description: Articles vus avec le profil de l'abonné, dans l'ordre choisi ; ceux qui ne sont plus visibles sont omis.
+          items: { $ref: '#/components/schemas/ProductForUser' }
+    OccasionResponse:
+      type: object
+      nullable: true
+      description: Réponse du curateur ; `null` tant que la demande est en attente.
+      required: [message, curatorName, answeredAt, options]
+      properties:
+        message: { type: string }
+        curatorName: { type: string }
+        answeredAt: { type: string, format: date-time }
+        options:
+          type: array
+          items: { $ref: '#/components/schemas/OccasionOption' }
+    Occasion:
+      type: object
+      required: [id, type, date, budget, description, photos, status, createdAt, response]
+      properties:
+        id: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/OccasionType' }
+        date: { type: string, format: date }
+        budget: { $ref: '#/components/schemas/Cents' }
+        description: { type: string }
+        photos:
+          type: array
+          items: { $ref: '#/components/schemas/OccasionPhoto' }
+        status: { $ref: '#/components/schemas/OccasionStatus' }
+        createdAt: { type: string, format: date-time }
+        response: { $ref: '#/components/schemas/OccasionResponse' }
+    OccasionPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/Occasion' }
+    OccasionForStaff:
+      type: object
+      description: Demande vue par l'équipe ; ni e-mail ni donnée de livraison (ADR 0010).
+      required: [id, subscriberId, subscriberFirstName, curatorName, type, date, budget, description, photos, status, createdAt, response]
+      properties:
+        id: { type: string, format: uuid }
+        subscriberId: { type: string, format: uuid }
+        subscriberFirstName: { type: string }
+        curatorName: { type: string, nullable: true, description: 'Curateur attribué à l''abonné.' }
+        type: { $ref: '#/components/schemas/OccasionType' }
+        date: { type: string, format: date }
+        budget: { $ref: '#/components/schemas/Cents' }
+        description: { type: string }
+        photos:
+          type: array
+          items: { $ref: '#/components/schemas/OccasionPhoto' }
+        status: { $ref: '#/components/schemas/OccasionStatus' }
+        createdAt: { type: string, format: date-time }
+        response: { $ref: '#/components/schemas/OccasionResponse' }
+    OccasionForStaffPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/OccasionForStaff' }
+    OccasionAnswerInput:
+      type: object
+      required: [message, options]
+      properties:
+        message: { type: string, minLength: 1, maxLength: 2000 }
+        options:
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            required: [title, productIds]
+            properties:
+              title: { type: string, maxLength: 80 }
+              productIds:
+                type: array
+                minItems: 1
+                maxItems: 12
+                items: { type: string, format: uuid }
