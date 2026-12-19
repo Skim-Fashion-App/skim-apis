@@ -58,3 +58,11 @@ Domaine personnalisé obligatoire, commun aux trois applications (ADR 0006).
 | Front | Changement |
 | --- | --- |
 | Client | Le lien « Continuer avec Google » porte la langue de l'interface : `/api/v1/auth/oauth2/authorization/google?language=fr\|en`. Elle ne s'applique qu'à un compte créé par cette connexion. |
+
+## Inspirations (2026-12-18, ADR 0021)
+
+| Front | Changement |
+| --- | --- |
+| Les deux | `imageUrl` est un chemin relatif à l'API (`/api/v1/…/image?v=…`) : le résoudre contre l'URL de l'API (`new URL(imageUrl, API_URL)`). Les images demandent la session (cookie). |
+| Client | Liste paginée `GET /inspirations` (sans articles) ; détail `GET /inspirations/{id}`, articles déjà filtrés sur le profil. Tout abonné connecté, gratuit ou Premium. |
+| Back office | `GET/POST /editorial/inspirations`, `GET/PUT /editorial/inspirations/{id}` (texte et articles), `PUT …/image` (corps brut JPEG, PNG ou WebP, 2 Mio), `PUT`/`DELETE …/publication`. Une inspiration se crée en brouillon et ne se publie qu'avec une image (`409 INSPIRATION_IMAGE_MISSING`). Un visuel de substitution est converti en JPEG par le navigateur, puis envoyé comme une image. Recherche de tout le catalogue : `GET /editorial/products?q&category`. |
