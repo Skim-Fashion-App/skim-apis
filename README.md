@@ -82,7 +82,7 @@ docker compose up -d db
 
 En `prod`, l'API refuse de démarrer si une variable obligatoire manque, et nomme celles qui manquent. Aucun secret ne figure dans le dépôt.
 
-**Envoi d'e-mails** : en `dev`, les e-mails (réinitialisation, invitation) sont écrits dans les journaux de l'API, lien compris. Aucun fournisseur n'est encore branché pour `prod` : l'API y refuse de démarrer tant qu'aucune implémentation de `EmailSender` n'existe ([ADR 0007](docs/adr/0007-mots-de-passe-reinitialisation-limitation.md)).
+**Envoi d'e-mails** : en `dev`, les e-mails (réinitialisation, invitation) sont écrits dans les journaux de l'API, lien compris. En `prod`, ils partent par SMTP vers le fournisseur configuré par les variables `SKIM_MAIL_*` ([ADR 0027](docs/adr/0027-envoi-des-e-mails-par-smtp.md)).
 
 **Google** : dans la console Google Cloud, l'URI de redirection autorisée est `https://<domaine de l'API>/api/v1/auth/oauth2/callback/google` (en local : `http://localhost:8080/api/v1/auth/oauth2/callback/google`).
 
@@ -149,5 +149,3 @@ Identité (inscription, connexion, Google, déconnexion, réinitialisation, rôl
 
 - Choisir un fournisseur d'e-mail et renseigner les variables `SKIM_MAIL_*` (SMTP, [ADR 0027](docs/adr/0027-envoi-des-e-mails-par-smtp.md)), avec SPF et DKIM sur le domaine d'expédition.
 - Servir les trois applications sous un domaine commun ([ADR 0006](docs/adr/0006-sessions-csrf-cors.md)).
-- Rendre les vérifications de la CI obligatoires sur `main` (réglage GitHub).
-- Limitation des tentatives en mémoire : à partager (base ou Redis) avant de lancer plusieurs instances ([ADR 0007](docs/adr/0007-mots-de-passe-reinitialisation-limitation.md)).

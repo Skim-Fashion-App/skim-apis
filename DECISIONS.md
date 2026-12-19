@@ -32,6 +32,7 @@ Les décisions structurantes sont consignées sous forme d'ADR dans [`docs/adr/`
 | [0025](docs/adr/0025-essayage-sans-fournisseur.md) | Essayage sans fournisseur |
 | [0026](docs/adr/0026-tableau-de-bord.md) | Tableau de bord des administrateurs |
 | [0027](docs/adr/0027-envoi-des-e-mails-par-smtp.md) | Envoi des e-mails par SMTP |
+| [0028](docs/adr/0028-limitation-des-tentatives-partagee-en-base.md) | Limitation des tentatives partagée en base |
 
 ## Décisions mineures
 
