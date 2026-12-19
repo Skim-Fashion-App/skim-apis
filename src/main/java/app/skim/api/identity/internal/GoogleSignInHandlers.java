@@ -54,7 +54,8 @@ class GoogleSignInHandlers implements AuthenticationSuccessHandler, Authenticati
                     oidc.getEmail(),
                     Boolean.TRUE.equals(oidc.getEmailVerified()),
                     oidc.getGivenName(),
-                    oidc.getLocale()));
+                    oidc.getLocale()),
+                    GoogleSignUpLanguage.consume(request));
             sessions.open(account, request, response);
             response.sendRedirect(callback("status=success"));
         } catch (GoogleSignInRefused refused) {
