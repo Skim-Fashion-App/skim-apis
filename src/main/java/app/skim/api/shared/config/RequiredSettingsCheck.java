@@ -21,7 +21,11 @@ public class RequiredSettingsCheck implements EnvironmentPostProcessor, Ordered 
             "SKIM_ALLOWED_ORIGINS",
             "SKIM_CLIENT_APP_URL",
             "SKIM_BACKOFFICE_APP_URL",
-            "SKIM_COOKIE_DOMAIN");
+            "SKIM_COOKIE_DOMAIN",
+            "SKIM_MAIL_HOST",
+            "SKIM_MAIL_USERNAME",
+            "SKIM_MAIL_PASSWORD",
+            "SKIM_MAIL_FROM");
 
     @Override
     public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {

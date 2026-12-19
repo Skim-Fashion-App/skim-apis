@@ -1,8 +1,8 @@
 package app.skim.api.shared;
 
 /**
- * Envoi d'un e-mail (ADR 0007). En {@code dev}, l'implémentation l'écrit dans les journaux ; aucune
- * implémentation n'existe encore pour {@code prod} : le fournisseur réel viendra plus tard.
+ * Envoi d'un e-mail (ADR 0007). En {@code dev}, l'implémentation l'écrit dans les journaux ; en {@code prod},
+ * elle l'envoie par SMTP (ADR 0027).
  */
 public interface EmailSender {
 

@@ -31,6 +31,7 @@ Les décisions structurantes sont consignées sous forme d'ADR dans [`docs/adr/`
 | [0024](docs/adr/0024-commandes-et-paiement-fictif.md) | Commandes et paiement fictif |
 | [0025](docs/adr/0025-essayage-sans-fournisseur.md) | Essayage sans fournisseur |
 | [0026](docs/adr/0026-tableau-de-bord.md) | Tableau de bord des administrateurs |
+| [0027](docs/adr/0027-envoi-des-e-mails-par-smtp.md) | Envoi des e-mails par SMTP |
 
 ## Décisions mineures
 

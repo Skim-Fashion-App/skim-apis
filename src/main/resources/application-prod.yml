@@ -2,7 +2,24 @@
 server:
   shutdown: graceful
 
+# E-mails par SMTP (ADR 0027) : tout fournisseur convient ; STARTTLS exigé.
+spring:
+  mail:
+    host: ${SKIM_MAIL_HOST}
+    port: ${SKIM_MAIL_PORT:587}
+    username: ${SKIM_MAIL_USERNAME}
+    password: ${SKIM_MAIL_PASSWORD}
+    properties:
+      mail.smtp.auth: true
+      mail.smtp.starttls.enable: true
+      mail.smtp.starttls.required: true
+      mail.smtp.connectiontimeout: 10000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
+
 skim:
+  mail:
+    from: ${SKIM_MAIL_FROM}
   cookie:
     domain: ${SKIM_COOKIE_DOMAIN}
     secure: true

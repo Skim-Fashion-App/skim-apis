@@ -73,6 +73,11 @@ docker compose up -d db
 | `SKIM_SESSION_IDLE_TIMEOUT` | Expiration de la session après inactivité (ISO 8601) | `P14D` | `P14D` |
 | `SKIM_BOOTSTRAP_ADMIN_EMAIL` | Premier administrateur, créé sans mot de passe et invité par e-mail si aucun n'existe ([ADR 0009](docs/adr/0009-comptes-equipe-amorcage.md)) | vide | au premier déploiement |
 | `SKIM_BOOTSTRAP_ADMIN_FIRST_NAME` | Prénom de ce premier administrateur | `Admin` | facultatif |
+| `SKIM_MAIL_HOST` | Serveur SMTP du fournisseur d'e-mail ([ADR 0027](docs/adr/0027-envoi-des-e-mails-par-smtp.md)) | — (journaux en `dev`) | obligatoire en `prod` |
+| `SKIM_MAIL_PORT` | Port SMTP (STARTTLS exigé) | `587` | facultatif |
+| `SKIM_MAIL_USERNAME` | Identifiant SMTP | — | obligatoire en `prod` |
+| `SKIM_MAIL_PASSWORD` | Mot de passe SMTP | — | obligatoire en `prod` (secret) |
+| `SKIM_MAIL_FROM` | Expéditeur, par exemple `Skim <bonjour@skim.app>` | — | obligatoire en `prod` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Connexion avec Google ([ADR 0008](docs/adr/0008-connexion-google.md)) ; sans elles, la route Google renvoie 404 | vides | facultatives (secret) |
 
 En `prod`, l'API refuse de démarrer si une variable obligatoire manque, et nomme celles qui manquent. Aucun secret ne figure dans le dépôt.
@@ -142,7 +147,7 @@ Identité (inscription, connexion, Google, déconnexion, réinitialisation, rôl
 
 ### Avant la production
 
-- Brancher un fournisseur d'e-mail (implémentation de `EmailSender`) : l'API refuse de démarrer en `prod` sans lui.
+- Choisir un fournisseur d'e-mail et renseigner les variables `SKIM_MAIL_*` (SMTP, [ADR 0027](docs/adr/0027-envoi-des-e-mails-par-smtp.md)), avec SPF et DKIM sur le domaine d'expédition.
 - Servir les trois applications sous un domaine commun ([ADR 0006](docs/adr/0006-sessions-csrf-cors.md)).
 - Rendre les vérifications de la CI obligatoires sur `main` (réglage GitHub).
 - Limitation des tentatives en mémoire : à partager (base ou Redis) avant de lancer plusieurs instances ([ADR 0007](docs/adr/0007-mots-de-passe-reinitialisation-limitation.md)).
