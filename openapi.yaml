@@ -44,6 +44,11 @@ tags:
     description: |
       Administration des abonnés et attribution aux curateurs (administrateurs), et demande de Premium
       (envoyée par l'abonné, traitée par un administrateur).
+  - name: PromoCodes
+    description: |
+      Codes promo : créés par un administrateur (`/admin/promo-codes`), saisis par l'abonné à l'inscription ou
+      depuis les paramètres (`/me/promo-code-redemptions`). Un code offre le Premium ou des fonctionnalités
+      pendant un nombre de mois (ADR 0029).
   - name: Editorial
     description: |
       Inspirations de l'accueil : rédigées et publiées par l'équipe (`/editorial`), lues par les abonnés
@@ -91,6 +96,9 @@ paths:
       tags: [Identity]
       operationId: signUp
       summary: Crée un compte (rôle USER, plan FREE) et ouvre une session
+      description: |
+        Avec `promoCode`, le code est appliqué dans la même transaction : s'il est refusé, aucun compte n'est créé
+        (ADR 0029).
       security:
         - csrfHeader: []
       requestBody:
@@ -104,7 +112,11 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CurrentUser' }
-        '400': { $ref: '#/components/responses/InvalidInput' }
+        '400':
+          description: '`INVALID_INPUT` ou `PROMO_CODE_INVALID` (code inconnu, désactivé, expiré ou épuisé).'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409':
           description: '`EMAIL_ALREADY_USED`'
@@ -163,7 +175,8 @@ paths:
         Un compte existant n'est rattaché que si Google certifie l'e-mail (`email_verified`).
         Les comptes CURATOR et ADMIN ne peuvent pas se connecter par Google.
         Codes d'erreur possibles en retour : `GOOGLE_EMAIL_NOT_VERIFIED`, `GOOGLE_SIGN_IN_FAILED`,
-        `GOOGLE_NOT_ALLOWED_FOR_STAFF`.
+        `GOOGLE_NOT_ALLOWED_FOR_STAFF`, et les refus d'un code promo (`PROMO_CODE_INVALID`,
+        `ALREADY_PREMIUM`) : le compte n'est alors pas créé.
       security: []
       parameters:
         - name: language
@@ -173,6 +186,13 @@ paths:
             Langue de l'application client, appliquée seulement si la connexion crée un compte.
             Absente ou inconnue : langue de la locale Google, sinon `fr`.
           schema: { $ref: '#/components/schemas/Language' }
+        - name: promoCode
+          in: query
+          required: false
+          description: |
+            Code promo saisi avant l'inscription, appliqué seulement si la connexion crée un compte (ADR 0029).
+            S'il est refusé, aucun compte n'est créé et la redirection porte le code d'erreur.
+          schema: { $ref: '#/components/schemas/PromoCodeValue' }
       responses:
         '302':
           description: Redirection vers Google.
@@ -1107,6 +1127,113 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
 
+  # ───────────────────────────── PromoCodes ─────────────────────────────
+  /api/v1/me/promo-code-redemptions:
+    post:
+      tags: [PromoCodes]
+      operationId: redeemPromoCode
+      summary: Applique un code promo au compte de l'abonné connecté
+      description: |
+        Le Premium ou les fonctionnalités du code sont accordés pour `durationMonths` mois. Si l'avantage vient déjà
+        d'un code, la durée s'ajoute à la fin en cours. Un compte n'utilise un même code qu'une fois.
+        Les codes refusés sont comptés : 10 par heure et par compte, 30 par heure et par adresse IP.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RedeemPromoCodeRequest' }
+      responses:
+        '200':
+          description: Code appliqué ; compte à jour.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CurrentUser' }
+        '400':
+          description: |
+            `INVALID_INPUT`, `PROMO_CODE_INVALID` (code inconnu, désactivé, expiré ou épuisé) ou
+            `PROMO_CODE_SIGN_UP_ONLY` (code réservé à l'inscription).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: |
+            `PROMO_CODE_ALREADY_USED` (code déjà utilisé par ce compte) ou `ALREADY_PREMIUM` (Premium attribué par
+            un administrateur, sans date de fin).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/TooManyAttempts' }
+
+  /api/v1/admin/promo-codes:
+    get:
+      tags: [PromoCodes]
+      operationId: listPromoCodes
+      summary: Codes promo, du plus récent au plus ancien
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Page de codes promo.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PromoCodePage' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [PromoCodes]
+      operationId: createPromoCode
+      summary: Crée un code promo, actif dès sa création
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePromoCodeRequest' }
+      responses:
+        '201':
+          description: Code créé.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PromoCode' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: '`PROMO_CODE_ALREADY_EXISTS` : un code identique (sans tenir compte de la casse) existe déjà.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /api/v1/admin/promo-codes/{promoCodeId}/status:
+    put:
+      tags: [PromoCodes]
+      operationId: updatePromoCodeStatus
+      summary: Désactive ou réactive un code promo (idempotent)
+      description: Les avantages déjà accordés par le code sont conservés.
+      parameters:
+        - name: promoCodeId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdatePromoCodeStatusRequest' }
+      responses:
+        '200':
+          description: Code mis à jour.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PromoCode' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   # ───────────────────────────── Editorial ─────────────────────────────
   /api/v1/inspirations:
     get:
@@ -2013,7 +2140,7 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
     PremiumRequired:
-      description: '`PREMIUM_REQUIRED` (compte gratuit), `FORBIDDEN` ou `CSRF_INVALID`.'
+      description: '`PREMIUM_REQUIRED` (fonctionnalité ni dans le forfait ni offerte par un code promo), `FORBIDDEN` ou `CSRF_INVALID`.'
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -2115,6 +2242,10 @@ components:
         - INVALID_TRANSITION
         - NOT_TRY_ON_ELIGIBLE
         - TRY_ON_QUOTA_EXCEEDED
+        - PROMO_CODE_INVALID
+        - PROMO_CODE_SIGN_UP_ONLY
+        - PROMO_CODE_ALREADY_USED
+        - PROMO_CODE_ALREADY_EXISTS
         - INTERNAL_ERROR
 
     # ───── Identity ─────
@@ -2143,7 +2274,7 @@ components:
       maxLength: 128
     CurrentUser:
       type: object
-      required: [id, email, firstName, role, plan, onboardingCompleted, language, createdAt]
+      required: [id, email, firstName, role, plan, onboardingCompleted, language, createdAt, features, premiumEndsAt, featureGrants]
       properties:
         id: { type: string, format: uuid }
         email: { $ref: '#/components/schemas/Email' }
@@ -2158,6 +2289,33 @@ components:
           description: '`null` pour un compte CURATOR ou ADMIN.'
         language: { $ref: '#/components/schemas/Language' }
         createdAt: { type: string, format: date-time }
+        features:
+          type: array
+          description: |
+            Fonctionnalités accessibles : toutes pour un Premium, sinon celles offertes par un code promo ;
+            vide pour un compte CURATOR ou ADMIN.
+          items: { $ref: '#/components/schemas/Feature' }
+        premiumEndsAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Fin du Premium offert par un code promo ; `null` sans Premium ou pour un Premium sans date de fin.
+        featureGrants:
+          type: array
+          description: Fonctionnalités offertes par un code promo, avec leur date de fin.
+          items: { $ref: '#/components/schemas/FeatureGrant' }
+    Feature:
+      type: string
+      description: |
+        Fonctionnalité du Premium, accordable seule par un code promo : drops hebdomadaires, demandes sur occasion,
+        quota d'essayage Premium, frais de service offerts.
+      enum: [DROPS, OCCASIONS, TRY_ON, NO_SERVICE_FEE]
+    FeatureGrant:
+      type: object
+      required: [feature, endsAt]
+      properties:
+        feature: { $ref: '#/components/schemas/Feature' }
+        endsAt: { type: string, format: date-time }
     SignUpRequest:
       type: object
       required: [firstName, email, password]
@@ -2168,6 +2326,7 @@ components:
         language:
           allOf: [{ $ref: '#/components/schemas/Language' }]
           description: Langue choisie avant l'inscription ; `fr` par défaut.
+        promoCode: { $ref: '#/components/schemas/PromoCodeValue' }
     SignInRequest:
       type: object
       required: [email, password]
@@ -2740,20 +2899,25 @@ components:
     # ───── Team ─────
     SubscriberForAdmin:
       type: object
-      required: [id, firstName, email, plan, isTester, createdAt, onboardingCompleted, curatorId, curatorName, weekDrop]
+      required: [id, firstName, email, plan, isTester, premiumEndsAt, createdAt, onboardingCompleted, curatorId, curatorName, weekDrop]
       properties:
         id: { type: string, format: uuid }
         firstName: { type: string }
         email: { $ref: '#/components/schemas/Email' }
         plan: { $ref: '#/components/schemas/Plan' }
         isTester: { type: boolean, description: 'Premium offert (bêta-testeur), non facturé.' }
+        premiumEndsAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Fin du Premium offert par un code promo (non facturé) ; `null` sinon.
         createdAt: { type: string, format: date-time }
         onboardingCompleted: { type: boolean }
         curatorId: { type: string, format: uuid, nullable: true }
         curatorName: { type: string, nullable: true }
         weekDrop:
           $ref: '#/components/schemas/NullableWeekDropInfo'
-          description: Drop de la semaine courante ; `null` pour un compte gratuit, qui n'a pas de curation.
+          description: Drop de la semaine courante ; `null` pour un compte sans la fonctionnalité `DROPS`, qui n'a pas de curation.
     SubscriberDetailForAdmin:
       allOf:
         - $ref: '#/components/schemas/SubscriberForAdmin'
@@ -2863,6 +3027,77 @@ components:
         firstName: { type: string }
         role: { $ref: '#/components/schemas/StaffRole' }
         createdAt: { type: string, format: date-time }
+
+    # ───── PromoCodes ─────
+    PromoCodeValue:
+      type: string
+      description: Code promo ; la casse est ignorée.
+      pattern: '^[A-Za-z0-9_-]{3,32}$'
+    PromoCodeKind:
+      type: string
+      description: '`PREMIUM` : abonnement Premium offert ; `FEATURES` : fonctionnalités listées dans `features`.'
+      enum: [PREMIUM, FEATURES]
+    RedeemPromoCodeRequest:
+      type: object
+      required: [code]
+      properties:
+        code: { $ref: '#/components/schemas/PromoCodeValue' }
+    CreatePromoCodeRequest:
+      type: object
+      required: [code, kind, durationMonths]
+      properties:
+        code: { $ref: '#/components/schemas/PromoCodeValue' }
+        kind: { $ref: '#/components/schemas/PromoCodeKind' }
+        features:
+          type: array
+          description: Obligatoire (au moins une) pour `FEATURES`, absent ou vide pour `PREMIUM`.
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Feature' }
+        durationMonths: { type: integer, format: int32, minimum: 1, maximum: 24 }
+        expiresAt:
+          type: string
+          format: date-time
+          description: Au-delà, le code n'est plus utilisable ; facultatif, dans le futur.
+        maxRedemptions:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Nombre maximal de comptes qui peuvent utiliser le code ; facultatif.
+        signUpOnly:
+          type: boolean
+          description: Code utilisable seulement à l'inscription ; `false` par défaut.
+    UpdatePromoCodeStatusRequest:
+      type: object
+      required: [active]
+      properties:
+        active: { type: boolean }
+    PromoCode:
+      type: object
+      required: [id, code, kind, features, durationMonths, expiresAt, maxRedemptions, signUpOnly, active, redemptionCount, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string, description: En majuscules. }
+        kind: { $ref: '#/components/schemas/PromoCodeKind' }
+        features:
+          type: array
+          description: Vide pour `PREMIUM`.
+          items: { $ref: '#/components/schemas/Feature' }
+        durationMonths: { type: integer, format: int32 }
+        expiresAt: { type: string, format: date-time, nullable: true }
+        maxRedemptions: { type: integer, format: int32, nullable: true }
+        signUpOnly: { type: boolean }
+        active: { type: boolean }
+        redemptionCount: { type: integer, format: int32 }
+        createdAt: { type: string, format: date-time }
+    PromoCodePage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/PromoCode' }
 
     # ───── Editorial ─────
     InspirationStatus:
@@ -3126,7 +3361,9 @@ components:
         itemsSubtotal: { $ref: '#/components/schemas/Cents' }
         shippingTotal: { $ref: '#/components/schemas/Cents' }
         serviceFee: { $ref: '#/components/schemas/Cents' }
-        serviceFeeWaived: { type: boolean, description: Vrai si le panier n'est pas vide et que les frais sont offerts (Premium). }
+        serviceFeeWaived:
+          type: boolean
+          description: Vrai si le panier n'est pas vide et que les frais sont offerts (fonctionnalité `NO_SERVICE_FEE`, par le Premium ou un code promo).
         total: { $ref: '#/components/schemas/Cents' }
     CartLineInput:
       type: object
@@ -3298,7 +3535,7 @@ components:
           type: string
           format: date-time
           nullable: true
-          description: Début du mois suivant (UTC) pour un Premium ; `null` pour un compte gratuit.
+          description: Début du mois suivant (UTC) avec la fonctionnalité `TRY_ON` (Premium ou code promo) ; `null` sinon.
     TryOnResult:
       type: object
       required: [id, productId, imageUrl, createdAt, quota]

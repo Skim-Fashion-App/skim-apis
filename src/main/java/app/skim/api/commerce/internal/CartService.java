@@ -6,6 +6,7 @@ import app.skim.api.catalog.ProductCatalog;
 import app.skim.api.catalog.Retailer;
 import app.skim.api.commerce.internal.CartStore.Choice;
 import app.skim.api.commerce.internal.CartStore.StoredLine;
+import app.skim.api.identity.Feature;
 import app.skim.api.identity.SessionUser;
 import app.skim.api.profile.StyleProfile;
 import app.skim.api.shared.SkimException;
@@ -126,9 +127,9 @@ public class CartService {
         int itemCount = groups.stream().mapToInt(g -> g.lines().size()).sum();
         int itemsSubtotal = groups.stream().mapToInt(Cart.Group::subtotal).sum();
         int shippingTotal = groups.stream().mapToInt(Cart.Group::shippingCost).sum();
-        int serviceFee = itemCount == 0 || user.isPremium() ? 0 : SERVICE_FEE;
+        int serviceFee = itemCount == 0 || user.has(Feature.NO_SERVICE_FEE) ? 0 : SERVICE_FEE;
         return new Cart(groups, itemCount, MAX_LINES, itemsSubtotal, shippingTotal, serviceFee,
-                itemCount > 0 && user.isPremium(), itemsSubtotal + shippingTotal + serviceFee);
+                itemCount > 0 && user.has(Feature.NO_SERVICE_FEE), itemsSubtotal + shippingTotal + serviceFee);
     }
 
     /** Mode choisi s'il est toujours proposé, sinon livraison standard à domicile ; point choisi, sinon le premier. */

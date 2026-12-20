@@ -8,6 +8,7 @@ import app.skim.api.identity.internal.AccountService;
 import app.skim.api.support.ApiClient;
 import app.skim.api.support.ApiResponse;
 import app.skim.api.support.IntegrationTest;
+import app.skim.api.support.TestUser;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -137,6 +138,32 @@ class GoogleSignInIT extends IntegrationTest {
         ApiClient client = newClient();
         signInWithGoogle(client, new Identity(subject(), email, true, "Inès"), "?language=en");
         assertThat(client.get("/api/v1/me").send().json().path("language").asString()).isEqualTo("fr");
+    }
+
+    @Test
+    void aPromoCodeEnteredBeforeGoogleIsAppliedToTheNewAccount() {
+        TestUser admin = newStaff(UserRole.ADMIN, "Cedric");
+        String code = "G-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        assertThat(admin.client().post("/api/v1/admin/promo-codes")
+                .json(Map.of("code", code, "kind", "PREMIUM", "durationMonths", 1, "signUpOnly", true)).send().status())
+                .isEqualTo(201);
+
+        ApiClient client = newClient();
+        URI landing = signInWithGoogle(client, new Identity(subject(), uniqueEmail("promo"), true, "Sam"), "?promoCode=" + code);
+        assertThat(landing.toString()).endsWith("status=success");
+        ApiResponse me = client.get("/api/v1/me").send();
+        assertThat(me.json().path("plan").asString()).isEqualTo("PREMIUM");
+        assertThat(me.json().path("premiumEndsAt").isNull()).isFalse();
+    }
+
+    @Test
+    void aRefusedPromoCodeCancelsTheGoogleSignUp() {
+        String email = uniqueEmail("refused");
+        ApiClient client = newClient();
+        URI landing = signInWithGoogle(client, new Identity(subject(), email, true, "Sam"), "?promoCode=INCONNU");
+        assertThat(landing.toString()).endsWith("status=error&code=PROMO_CODE_INVALID");
+        assertThat(client.get("/api/v1/me").send().status()).isEqualTo(401);
+        assertThat(accounts.emailExists(email)).isFalse();
     }
 
     private static URI signInWithGoogle(ApiClient client, Identity identity) {

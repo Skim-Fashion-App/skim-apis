@@ -1,5 +1,6 @@
 package app.skim.api.identity.internal;
 
+import app.skim.api.shared.SkimException;
 import app.skim.api.shared.SkimProperties;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -49,17 +50,21 @@ class GoogleSignInHandlers implements AuthenticationSuccessHandler, Authenticati
             if (!(authentication.getPrincipal() instanceof OidcUser oidc)) {
                 throw new GoogleSignInRefused(GoogleSignInRefused.Reason.GOOGLE_SIGN_IN_FAILED);
             }
+            GoogleSignUpOptions options = GoogleSignUpOptions.consume(request);
             AccountEntity account = accounts.signInWithGoogle(new GoogleProfile(
                     oidc.getSubject(),
                     oidc.getEmail(),
                     Boolean.TRUE.equals(oidc.getEmailVerified()),
                     oidc.getGivenName(),
                     oidc.getLocale()),
-                    GoogleSignUpLanguage.consume(request));
+                    options.language(), options.promoCode());
             sessions.open(account, request, response);
             response.sendRedirect(callback("status=success"));
         } catch (GoogleSignInRefused refused) {
-            refuse(request, response, refused.reason());
+            refuse(request, response, refused.reason().name());
+        } catch (SkimException promoCodeRefused) {
+            // Code promo refusé à la création du compte (ADR 0029) : le compte n'a pas été créé.
+            refuse(request, response, promoCodeRefused.code().getValue());
         }
     }
 
@@ -67,15 +72,14 @@ class GoogleSignInHandlers implements AuthenticationSuccessHandler, Authenticati
     public void onAuthenticationFailure(HttpServletRequest request, HttpServletResponse response, AuthenticationException ex)
             throws IOException {
         log.warn("Échec de la connexion Google : {}", ex.getClass().getSimpleName());
-        refuse(request, response, GoogleSignInRefused.Reason.GOOGLE_SIGN_IN_FAILED);
+        refuse(request, response, GoogleSignInRefused.Reason.GOOGLE_SIGN_IN_FAILED.name());
     }
 
     /** Aucune authentification ne doit subsister dans la session après un refus. */
-    private void refuse(HttpServletRequest request, HttpServletResponse response, GoogleSignInRefused.Reason reason)
-            throws IOException {
+    private void refuse(HttpServletRequest request, HttpServletResponse response, String code) throws IOException {
         SecurityContextHolder.clearContext();
         contextRepository.saveContext(SecurityContextHolder.createEmptyContext(), request, response);
-        response.sendRedirect(callback("status=error&code=" + URLEncoder.encode(reason.name(), StandardCharsets.UTF_8)));
+        response.sendRedirect(callback("status=error&code=" + URLEncoder.encode(code, StandardCharsets.UTF_8)));
     }
 
     private String callback(String query) {

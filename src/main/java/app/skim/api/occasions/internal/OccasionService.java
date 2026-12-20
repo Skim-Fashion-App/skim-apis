@@ -4,6 +4,7 @@ import app.skim.api.catalog.Product;
 import app.skim.api.catalog.ProductCatalog;
 import app.skim.api.identity.AccountDirectory;
 import app.skim.api.identity.AccountSummary;
+import app.skim.api.identity.Feature;
 import app.skim.api.identity.SessionUser;
 import app.skim.api.profile.ProfileQueries;
 import app.skim.api.profile.StyleProfile;
@@ -109,13 +110,13 @@ public class OccasionService {
     /** {@code answered} nul : toutes les demandes du périmètre. */
     @Transactional(readOnly = true)
     public PageResult<Occasion> ofScope(SessionUser actor, Boolean answered, int page, int size) {
-        return store.pageOfSubscribers(scope.accessibleSubscribers(actor), answered, page, size);
+        return store.pageOfSubscribers(scope.accessibleSubscribers(actor, Feature.OCCASIONS), answered, page, size);
     }
 
     @Transactional(readOnly = true)
     public Occasion ofScope(SessionUser actor, UUID id) {
         Occasion occasion = store.find(id).orElseThrow(SkimException::notFound);
-        scope.requireAccessible(actor, occasion.subscriberId());
+        scope.requireAccessible(actor, occasion.subscriberId(), Feature.OCCASIONS);
         return occasion;
     }
 
@@ -172,7 +173,7 @@ public class OccasionService {
 
     /** Un compte gratuit n'a pas accès aux demandes : erreur explicite, que le front traduit en invitation à passer Premium. */
     private static void requirePremium(SessionUser user) {
-        if (!user.isPremium()) {
+        if (!user.has(Feature.OCCASIONS)) {
             throw new SkimException(ErrorCode.PREMIUM_REQUIRED, HttpStatus.FORBIDDEN,
                     "Les demandes sur occasion sont réservées aux abonnés Premium.");
         }

@@ -17,7 +17,8 @@ class ContractValidatorTest {
         String user = """
                 {"id":"6f1c1a52-58b5-4b4e-9d3f-0b0c4c1f8e11","email":"ines@example.com","firstName":"Inès",
                  "role":"USER","plan":"PREMIUM","onboardingCompleted":true,"language":"fr",
-                 "createdAt":"2026-11-29T10:00:00Z"}""";
+                 "createdAt":"2026-11-29T10:00:00Z",
+                 "features":[],"premiumEndsAt":null,"featureGrants":[]}""";
         assertThatCode(() -> ContractValidator.assertConforms("GET", "/api/v1/me", new ApiResponse(200, JSON, user)))
                 .doesNotThrowAnyException();
     }
@@ -27,7 +28,8 @@ class ContractValidatorTest {
         String staff = """
                 {"id":"6f1c1a52-58b5-4b4e-9d3f-0b0c4c1f8e11","email":"lea@example.com","firstName":"Léa",
                  "role":"CURATOR","plan":null,"onboardingCompleted":null,"language":"fr",
-                 "createdAt":"2026-11-29T10:00:00Z"}""";
+                 "createdAt":"2026-11-29T10:00:00Z",
+                 "features":[],"premiumEndsAt":null,"featureGrants":[]}""";
         assertThatCode(() -> ContractValidator.assertConforms("GET", "/api/v1/me", new ApiResponse(200, JSON, staff)))
                 .doesNotThrowAnyException();
     }
@@ -37,7 +39,8 @@ class ContractValidatorTest {
         String user = """
                 {"id":"6f1c1a52-58b5-4b4e-9d3f-0b0c4c1f8e11","email":"ines@example.com","firstName":"Inès",
                  "role":"USER","plan":"GOLD","onboardingCompleted":true,"language":"fr",
-                 "createdAt":"2026-11-29T10:00:00Z"}""";
+                 "createdAt":"2026-11-29T10:00:00Z",
+                 "features":[],"premiumEndsAt":null,"featureGrants":[]}""";
         assertThatThrownBy(() -> ContractValidator.assertConforms("GET", "/api/v1/me", new ApiResponse(200, JSON, user)))
                 .hasMessageContaining("GOLD");
     }
@@ -47,7 +50,8 @@ class ContractValidatorTest {
         String user = """
                 {"id":"6f1c1a52-58b5-4b4e-9d3f-0b0c4c1f8e11","email":"ines@example.com","firstName":"Inès",
                  "role":"USER","plan":"FREE","onboardingCompleted":true,"language":"fr",
-                 "createdAt":"2026-11-29T10:00:00Z","passwordHash":"{bcrypt}..."}""";
+                 "createdAt":"2026-11-29T10:00:00Z",
+                 "features":[],"premiumEndsAt":null,"featureGrants":[],"passwordHash":"{bcrypt}..."}""";
         assertThatThrownBy(() -> ContractValidator.assertConforms("GET", "/api/v1/me", new ApiResponse(200, JSON, user)))
                 .hasMessageContaining("passwordHash");
     }
@@ -68,7 +72,8 @@ class ContractValidatorTest {
     void rejectsAMissingRequiredField() {
         String user = """
                 {"id":"6f1c1a52-58b5-4b4e-9d3f-0b0c4c1f8e11","firstName":"Inès","role":"USER","plan":"PREMIUM",
-                 "onboardingCompleted":true,"language":"fr","createdAt":"2026-11-29T10:00:00Z"}""";
+                 "onboardingCompleted":true,"language":"fr","createdAt":"2026-11-29T10:00:00Z",
+                 "features":[],"premiumEndsAt":null,"featureGrants":[]}""";
         assertThatThrownBy(() -> ContractValidator.assertConforms("GET", "/api/v1/me", new ApiResponse(200, JSON, user)))
                 .hasMessageContaining("email");
     }
@@ -78,7 +83,8 @@ class ContractValidatorTest {
         String user = """
                 {"id":"6f1c1a52-58b5-4b4e-9d3f-0b0c4c1f8e11","email":"ines@example.com","firstName":"Inès",
                  "role":"SUPERUSER","plan":"PREMIUM","onboardingCompleted":true,"language":"fr",
-                 "createdAt":"2026-11-29T10:00:00Z"}""";
+                 "createdAt":"2026-11-29T10:00:00Z",
+                 "features":[],"premiumEndsAt":null,"featureGrants":[]}""";
         assertThatThrownBy(() -> ContractValidator.assertConforms("GET", "/api/v1/me", new ApiResponse(200, JSON, user)))
                 .hasMessageContaining("SUPERUSER");
     }

@@ -33,6 +33,7 @@ Les décisions structurantes sont consignées sous forme d'ADR dans [`docs/adr/`
 | [0026](docs/adr/0026-tableau-de-bord.md) | Tableau de bord des administrateurs |
 | [0027](docs/adr/0027-envoi-des-e-mails-par-smtp.md) | Envoi des e-mails par SMTP |
 | [0028](docs/adr/0028-limitation-des-tentatives-partagee-en-base.md) | Limitation des tentatives partagée en base |
+| [0029](docs/adr/0029-codes-promo.md) | Codes promo : Premium ou fonctionnalités offerts pour une durée |
 
 ## Décisions mineures
 

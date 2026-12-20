@@ -69,7 +69,8 @@ class IdentityController implements IdentityApi {
     public ResponseEntity<CurrentUser> signUp(SignUpRequest body) {
         limiter.consume("sign-up:ip:" + clientIp(), limits.signUpPerIp());
         Language language = body.getLanguage() == null ? Language.FR : Language.fromCode(body.getLanguage().getValue());
-        AccountEntity account = accounts.signUp(body.getFirstName(), body.getEmail(), body.getPassword(), language);
+        AccountEntity account = accounts.signUp(body.getFirstName(), body.getEmail(), body.getPassword(), language,
+                body.getPromoCode());
         sessions.open(account, request, response);
         return ResponseEntity.status(HttpStatus.CREATED).body(toDto(account));
     }
@@ -96,7 +97,7 @@ class IdentityController implements IdentityApi {
 
     /** Atteinte seulement si Google n'est pas configuré : sinon, le filtre OAuth2 traite la route avant. */
     @Override
-    public ResponseEntity<Void> startGoogleSignIn(app.skim.contract.model.Language language) {
+    public ResponseEntity<Void> startGoogleSignIn(app.skim.contract.model.Language language, String promoCode) {
         throw SkimException.notFound();
     }
 

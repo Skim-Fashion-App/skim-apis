@@ -70,7 +70,7 @@ class TeamController implements TeamApi {
         TeamService.AdminSubscriberDetail detail = team.subscriber(subscriberId);
         SubscriberForAdmin s = toDto(detail.subscriber());
         return ResponseEntity.ok(new SubscriberDetailForAdmin(s.getId(), s.getFirstName(), s.getEmail(), s.getPlan(),
-                s.getIsTester(), s.getCreatedAt(), s.getOnboardingCompleted(), s.getCuratorId(), s.getCuratorName(),
+                s.getIsTester(), s.getPremiumEndsAt(), s.getCreatedAt(), s.getOnboardingCompleted(), s.getCuratorId(), s.getCuratorName(),
                 s.getWeekDrop(), detail.profile()));
     }
 
@@ -143,6 +143,7 @@ class TeamController implements TeamApi {
     private static SubscriberForAdmin toDto(TeamService.AdminSubscriber s) {
         return new SubscriberForAdmin(s.account().id(), s.account().firstName(), s.account().email(),
                 app.skim.contract.model.Plan.fromValue(s.account().plan().name()), s.account().tester(),
+                utc(s.account().premiumEndsAt()),
                 s.account().createdAt().atOffset(ZoneOffset.UTC), s.account().onboardingCompleted(), s.curatorId(), s.curatorName(),
                 weekDrop(s.week()));
     }

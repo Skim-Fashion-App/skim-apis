@@ -4,6 +4,7 @@ import app.skim.api.catalog.Product;
 import app.skim.api.catalog.ProductCatalog;
 import app.skim.api.catalog.ProductViews;
 import app.skim.api.drops.DropView;
+import app.skim.api.identity.Feature;
 import app.skim.api.identity.SessionUser;
 import app.skim.api.profile.ProfileQueries;
 import app.skim.api.profile.StyleProfile;
@@ -79,7 +80,7 @@ public class SubscriberDrops {
 
     /** Un compte gratuit n'a pas de drops : erreur explicite, que le front traduit en invitation à passer Premium. */
     private static void requirePremium(SessionUser user) {
-        if (!user.isPremium()) {
+        if (!user.has(Feature.DROPS)) {
             throw new SkimException(ErrorCode.PREMIUM_REQUIRED, HttpStatus.FORBIDDEN, "Les drops sont réservés aux abonnés Premium.");
         }
     }

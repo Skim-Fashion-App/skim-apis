@@ -4,6 +4,7 @@ import app.skim.api.drops.DropQueries;
 import app.skim.api.drops.WeekStatus;
 import app.skim.api.identity.AccountDirectory;
 import app.skim.api.identity.AccountSummary;
+import app.skim.api.identity.Feature;
 import app.skim.api.identity.Language;
 import app.skim.api.identity.Plan;
 import app.skim.api.identity.SessionUser;
@@ -75,24 +76,24 @@ public class TeamService implements CuratorScope {
 
     @Override
     @Transactional(readOnly = true)
-    public void requireAccessible(SessionUser actor, UUID subscriberId) {
-        boolean premium = directory.find(subscriberId).map(AccountSummary::isPremiumSubscriber).orElse(false);
+    public void requireAccessible(SessionUser actor, UUID subscriberId, Feature feature) {
+        boolean entitled = directory.find(subscriberId).map(a -> a.has(feature)).orElse(false);
         boolean inScope = actor.role() == UserRole.ADMIN
                 || (actor.role() == UserRole.CURATOR && assignments.curatorOf(subscriberId).filter(actor.id()::equals).isPresent());
-        if (!premium || !inScope) {
+        if (!entitled || !inScope) {
             throw SkimException.notFound();
         }
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<UUID> accessibleSubscribers(SessionUser actor) {
+    public List<UUID> accessibleSubscribers(SessionUser actor, Feature feature) {
         return switch (actor.role()) {
-            case ADMIN -> directory.premiumSubscriberIds();
+            case ADMIN -> directory.subscriberIdsWithAny(Set.of(feature));
             case CURATOR -> {
                 List<UUID> assigned = assignments.subscribersOf(actor.id());
                 Map<UUID, AccountSummary> accounts = directory.findAll(assigned);
-                yield assigned.stream().filter(id -> accounts.containsKey(id) && accounts.get(id).isPremiumSubscriber()).toList();
+                yield assigned.stream().filter(id -> accounts.containsKey(id) && accounts.get(id).has(feature)).toList();
             }
             case USER -> List.of();
         };
@@ -160,13 +161,13 @@ public class TeamService implements CuratorScope {
         if (Boolean.TRUE.equals(unassigned)) {
             excluded = new HashSet<>(assignments.assignedSubscribers());
             if (plan == null) {
-                // « Non attribués » ne concerne que les abonnés Premium : un compte gratuit n'a pas de curateur.
-                only = only == null ? new HashSet<>(directory.premiumSubscriberIds()) : only;
+                // « Non attribués » ne concerne que les abonnés suivis par l'équipe (Premium, drops ou occasions offerts).
+                only = only == null ? new HashSet<>(directory.subscriberIdsWithAny(Feature.CURATED)) : only;
             }
         }
         if (weekState != null) {
-            // Seuls les abonnés Premium ont un drop de la semaine : un compte gratuit ne correspond à aucun état.
-            only = intersection(only, premiumSubscribersInState(weekState));
+            // Seuls les abonnés qui ont les drops ont un drop de la semaine : les autres ne correspondent à aucun état.
+            only = intersection(only, subscribersWithDropsInState(weekState));
         }
         PageResult<SubscriberAccount> accounts = administration.searchSubscribers(
                 new SubscriberCriteria(q, plan, only, excluded), page, size);
@@ -190,16 +191,29 @@ public class TeamService implements CuratorScope {
             premiumRequests.decidePendingOf(subscriberId, PremiumRequest.Status.GRANTED, admin.id(), clock.instant());
         }
         if (plan == Plan.FREE) {
-            // Un abonné gratuit n'a pas de curateur ; son brouillon éventuel est conservé (ADR 0005).
-            assignments.unassign(subscriberId, admin.id(), clock.instant());
+            // Un abonné gratuit n'a pas de curateur, sauf drops ou occasions offerts par un code (ADR 0005, 0029) ;
+            // son brouillon éventuel est conservé.
+            unassignIfNotCurated(subscriberId, admin.id());
         }
         return adminSubscriber(account);
+    }
+
+    /** Retire le curateur d'un abonné qui n'a plus ni drops ni occasions (ADR 0029) ; {@code by} nul : expiration. */
+    void unassignIfNotCurated(UUID subscriberId, UUID by) {
+        if (!isCurated(subscriberId)) {
+            assignments.unassign(subscriberId, by, clock.instant());
+        }
+    }
+
+    /** Abonné suivi par l'équipe : il a les drops ou les occasions, par le Premium ou un code promo. */
+    private boolean isCurated(UUID subscriberId) {
+        return directory.find(subscriberId).map(a -> Feature.CURATED.stream().anyMatch(a::has)).orElse(false);
     }
 
     @Transactional
     public AdminSubscriber assignCurator(SessionUser admin, UUID subscriberId, UUID curatorId) {
         SubscriberAccount account = administration.subscriber(subscriberId)
-                .filter(a -> a.plan() == Plan.PREMIUM)
+                .filter(a -> isCurated(subscriberId))
                 .orElseThrow(SkimException::notFound);
         if (curatorId == null) {
             assignments.unassign(subscriberId, admin.id(), clock.instant());
@@ -218,7 +232,7 @@ public class TeamService implements CuratorScope {
         PageResult<StaffAccount> curators = administration.staff(UserRole.CURATOR, page, size);
         return curators.map(curator -> {
             List<UUID> subscribers = accessibleSubscribers(
-                    new SessionUser(curator.id(), UserRole.CURATOR, null, Language.FR, false));
+                    new SessionUser(curator.id(), UserRole.CURATOR, null, Language.FR, false, Set.of()), Feature.DROPS);
             Map<UUID, WeekStatus> week = drops.weekStatus(subscribers, Weeks.weekOf(clock.instant()));
             int todo = 0, draft = 0, published = 0;
             for (WeekStatus status : week.values()) {
@@ -244,16 +258,18 @@ public class TeamService implements CuratorScope {
     private PageResult<AdminSubscriber> withCurators(PageResult<SubscriberAccount> accounts) {
         Map<UUID, UUID> curators = assignments.curatorsOf(accounts.items().stream().map(SubscriberAccount::id).toList());
         Map<UUID, AccountSummary> names = directory.findAll(new HashSet<>(curators.values()));
-        List<UUID> premium = accounts.items().stream().filter(a -> a.plan() == Plan.PREMIUM).map(SubscriberAccount::id).toList();
-        Map<UUID, WeekStatus> week = drops.weekStatus(premium, Weeks.weekOf(clock.instant()));
+        Map<UUID, AccountSummary> summaries = directory.findAll(accounts.items().stream().map(SubscriberAccount::id).toList());
+        List<UUID> withDrops = summaries.values().stream().filter(a -> a.has(Feature.DROPS)).map(AccountSummary::id).toList();
+        Map<UUID, WeekStatus> week = drops.weekStatus(withDrops, Weeks.weekOf(clock.instant()));
         return accounts.map(a -> {
             UUID curatorId = curators.get(a.id());
             return new AdminSubscriber(a, curatorId, curatorId == null ? null : names.get(curatorId).firstName(), week.get(a.id()));
         });
     }
 
-    private Set<UUID> premiumSubscribersInState(WeekStatus.State state) {
-        Map<UUID, WeekStatus> week = drops.weekStatus(directory.premiumSubscriberIds(), Weeks.weekOf(clock.instant()));
+    private Set<UUID> subscribersWithDropsInState(WeekStatus.State state) {
+        Map<UUID, WeekStatus> week = drops.weekStatus(directory.subscriberIdsWithAny(Set.of(Feature.DROPS)),
+                Weeks.weekOf(clock.instant()));
         Set<UUID> matching = new HashSet<>();
         week.forEach((id, status) -> {
             if (status.state() == state) {

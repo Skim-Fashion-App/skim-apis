@@ -175,8 +175,8 @@ class TeamIT extends IntegrationTest {
         String list = "/api/v1/admin/subscribers?size=100&weekState=";
         assertThat(ids(w.admin().client().get(list + "DRAFT").send())).contains(w.ines().id()).doesNotContain(nora.id(), free.id());
         assertThat(ids(w.admin().client().get(list + "TODO").send())).contains(nora.id()).doesNotContain(w.ines().id(), free.id());
-        // Un compte gratuit n'a pas de drop de la semaine : aucun état ne le sélectionne.
-        assertThat(ids(w.admin().client().get(list + "TODO&plan=FREE").send())).isEmpty();
+        // Un compte gratuit sans drops offerts (ADR 0029) n'a pas de drop de la semaine : aucun état ne le sélectionne.
+        assertThat(ids(w.admin().client().get(list + "TODO&plan=FREE").send())).doesNotContain(free.id());
         // Combiné aux autres filtres : abonnés de Léa dont le drop est en brouillon.
         assertThat(ids(w.admin().client().get(list + "DRAFT&curatorId=" + w.lea().id()).send())).containsExactly(w.ines().id());
         assertThat(ids(w.admin().client().get(list + "TODO&curatorId=" + w.lea().id()).send())).isEmpty();
