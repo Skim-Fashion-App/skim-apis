@@ -45,6 +45,7 @@ Si `dockerd` ne tourne pas dans un conteneur de développement : `nohup dockerd 
 - L'identité vient **toujours** de la session côté serveur (`CurrentUserProvider`), **jamais** d'un paramètre, d'un corps ou d'un en-tête fourni par le client.
 - Deux niveaux de contrôle : par rôle dans `SecurityConfiguration` (tout ce qui n'est pas ouvert explicitement est refusé), **et** par donnée dans les services (un abonné : ses ressources ; un curateur : ses abonnés attribués, via `CuratorScope`).
 - Ressource inexistante ou hors périmètre : `404 NOT_FOUND`, sans distinction (`SkimException.notFound()`).
+- Accès à une fonctionnalité du Premium : `SessionUser.has(Feature)` (Premium ou code promo), jamais `isPremium()` ; `CuratorScope` se demande pour une fonctionnalité (`DROPS` ou `OCCASIONS`) (ADR 0029).
 - Aucun DTO de curation ne contient d'e-mail ni de donnée de livraison. Ne jamais « vider » un champ : utiliser un schéma distinct.
 - Aucune route ne renvoie une liste d'utilisateurs sans filtrage par rôle et par périmètre.
 - CSRF actif sur toute écriture (cookie `XSRF-TOKEN`, en-tête `X-XSRF-TOKEN`). CORS : origines explicites seulement.

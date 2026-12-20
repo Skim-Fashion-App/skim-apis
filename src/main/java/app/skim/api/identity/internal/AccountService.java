@@ -1,6 +1,7 @@
 package app.skim.api.identity.internal;
 
 import app.skim.api.identity.Language;
+import app.skim.api.identity.PromoCodeEnteredAtSignUp;
 import app.skim.api.identity.UserRole;
 import app.skim.api.shared.SkimException;
 import app.skim.contract.model.ErrorCode;
@@ -57,8 +58,12 @@ public class AccountService {
         return accounts.findById(id);
     }
 
+    /**
+     * Inscription par e-mail. Un code promo éventuel est appliqué dans la même transaction : s'il est refusé,
+     * le compte n'est pas créé (ADR 0029).
+     */
     @Transactional
-    public AccountEntity signUp(String firstName, String email, String password, Language language) {
+    public AccountEntity signUp(String firstName, String email, String password, Language language, String promoCode) {
         String name = requireFirstName(firstName);
         String normalized = EmailAddresses.normalize(email);
         if (accounts.existsByEmail(normalized)) {
@@ -67,10 +72,12 @@ public class AccountService {
         AccountEntity account = AccountEntity.newSubscriber(normalized, name, language, clock.instant());
         account.changePassword(passwordEncoder.encode(password), clock.instant());
         try {
-            return accounts.saveAndFlush(account);
+            accounts.saveAndFlush(account);
         } catch (DataIntegrityViolationException e) {
             throw emailAlreadyUsed(); // inscription simultanée avec la même adresse
         }
+        applyPromoCode(account, promoCode);
+        return account;
     }
 
     /** Compte correspondant aux identifiants, ou vide ; durée comparable dans tous les cas. */
@@ -140,9 +147,10 @@ public class AccountService {
      *
      * @param requestedLanguage langue de l'application client, appliquée au seul compte créé ; {@code null} :
      *     langue de la locale Google
+     * @param promoCode code promo appliqué au seul compte créé, dans la même transaction (ADR 0029)
      */
     @Transactional
-    public AccountEntity signInWithGoogle(GoogleProfile google, Language requestedLanguage) {
+    public AccountEntity signInWithGoogle(GoogleProfile google, Language requestedLanguage, String promoCode) {
         if (!StringUtils.hasText(google.subject())) {
             throw new GoogleSignInRefused(GoogleSignInRefused.Reason.GOOGLE_SIGN_IN_FAILED);
         }
@@ -158,13 +166,24 @@ public class AccountService {
         Instant now = clock.instant();
         AccountEntity account = accounts.findByEmail(email)
                 .map(this::refuseStaff)
-                .orElseGet(() -> accounts.saveAndFlush(AccountEntity.newSubscriber(
-                        email, firstNameFrom(google),
-                        requestedLanguage != null ? requestedLanguage : Language.closestTo(google.locale()), now)));
+                .orElseGet(() -> {
+                    AccountEntity created = accounts.saveAndFlush(AccountEntity.newSubscriber(
+                            email, firstNameFrom(google),
+                            requestedLanguage != null ? requestedLanguage : Language.closestTo(google.locale()), now));
+                    applyPromoCode(created, promoCode);
+                    return created;
+                });
         if (!identities.existsByUserIdAndProvider(account.id(), OAuthIdentityEntity.GOOGLE)) {
             identities.save(new OAuthIdentityEntity(account.id(), OAuthIdentityEntity.GOOGLE, google.subject(), now));
         }
         return account;
+    }
+
+    /** Publié dans la transaction : le module des codes promo l'applique tout de suite, ou annule l'inscription. */
+    private void applyPromoCode(AccountEntity account, String promoCode) {
+        if (StringUtils.hasText(promoCode)) {
+            events.publishEvent(new PromoCodeEnteredAtSignUp(account.id(), promoCode.trim()));
+        }
     }
 
     private AccountEntity refuseStaff(AccountEntity account) {

@@ -2,6 +2,7 @@ package app.skim.api.tryon.internal;
 
 import app.skim.api.catalog.Product;
 import app.skim.api.catalog.ProductCatalog;
+import app.skim.api.identity.Feature;
 import app.skim.api.identity.SessionUser;
 import app.skim.api.profile.StyleProfile;
 import app.skim.api.shared.SkimException;
@@ -74,9 +75,9 @@ public class TryOnService {
         return new Result(id, product, now, quota(user, now));
     }
 
-    /** Gratuit : tous les essais du compte ; Premium : ceux du mois civil en cours (UTC). */
+    /** Sans la fonctionnalité : tous les essais du compte ; avec (Premium ou code promo) : ceux du mois civil en cours (UTC). */
     private Quota quota(SessionUser user, Instant now) {
-        if (!user.isPremium()) {
+        if (!user.has(Feature.TRY_ON)) {
             int used = count(user.id(), Instant.EPOCH);
             return new Quota(used, FREE_LIFETIME_LIMIT, Period.LIFETIME, null);
         }

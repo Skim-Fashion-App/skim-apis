@@ -14,6 +14,7 @@ import app.skim.api.drops.Removal;
 import app.skim.api.drops.WeekStatus;
 import app.skim.api.identity.AccountDirectory;
 import app.skim.api.identity.AccountSummary;
+import app.skim.api.identity.Feature;
 import app.skim.api.identity.SessionUser;
 import app.skim.api.profile.ProfileQueries;
 import app.skim.api.profile.StyleProfile;
@@ -90,7 +91,7 @@ public class CurationService {
 
     @Transactional(readOnly = true)
     public PageResult<SubscriberForCurator> subscribers(SessionUser actor, String q, WeekDropState weekState, int page, int size) {
-        List<UUID> ids = scope.accessibleSubscribers(actor);
+        List<UUID> ids = scope.accessibleSubscribers(actor, Feature.DROPS);
         Map<UUID, AccountSummary> accounts = directory.findAll(ids);
         Map<UUID, WeekStatus> week = drops.weekStatus(ids, Weeks.weekOf(clock.instant()));
         String needle = q == null || q.isBlank() ? null : fold(q.trim());
@@ -106,7 +107,7 @@ public class CurationService {
 
     @Transactional(readOnly = true)
     public SubscriberDetailForCurator subscriber(SessionUser actor, UUID subscriberId) {
-        scope.requireAccessible(actor, subscriberId);
+        scope.requireAccessible(actor, subscriberId, Feature.DROPS);
         AccountSummary account = directory.find(subscriberId).orElseThrow(SkimException::notFound);
         StyleProfile profile = profiles.styleProfile(subscriberId);
         SubscriberForCurator summary = summary(account,
@@ -130,7 +131,7 @@ public class CurationService {
 
     @Transactional(readOnly = true)
     public PageResult<CatalogItemForSubscriber> catalog(SessionUser actor, UUID subscriberId, ProductSearch search) {
-        scope.requireAccessible(actor, subscriberId);
+        scope.requireAccessible(actor, subscriberId, Feature.DROPS);
         StyleProfile profile = profiles.styleProfile(subscriberId);
         List<Removal> removals = drops.removals(subscriberId);
         return catalog.search(search, profile).map(product -> catalogItem(product, profile, removals));
@@ -140,7 +141,7 @@ public class CurationService {
 
     @Transactional(readOnly = true)
     public PageResult<CuratedDropSummary> publishedDrops(SessionUser actor, UUID subscriberId, int page, int size) {
-        scope.requireAccessible(actor, subscriberId);
+        scope.requireAccessible(actor, subscriberId, Feature.DROPS);
         PageResult<DropView> published = drops.published(subscriberId, false, page, size);
         Map<UUID, Product> products = products(published.items());
         return published.map(d -> new CuratedDropSummary(d.id(), d.weekOf(), utc(d.publishedAt()), d.curatorName(),
@@ -150,26 +151,26 @@ public class CurationService {
 
     @Transactional(readOnly = true)
     public CuratedDrop publishedDrop(SessionUser actor, UUID subscriberId, UUID dropId) {
-        scope.requireAccessible(actor, subscriberId);
+        scope.requireAccessible(actor, subscriberId, Feature.DROPS);
         return view(drops.published(subscriberId, dropId).orElseThrow(SkimException::notFound));
     }
 
     @Transactional(readOnly = true)
     public CuratedDrop draft(SessionUser actor, UUID subscriberId) {
-        scope.requireAccessible(actor, subscriberId);
+        scope.requireAccessible(actor, subscriberId, Feature.DROPS);
         return view(drops.draft(subscriberId).orElseThrow(CurationService::noDraft));
     }
 
     @Transactional
     public CuratedDrop saveDraft(SessionUser actor, UUID subscriberId, String intro, List<DraftItem> items, Long expectedVersion) {
-        scope.requireAccessible(actor, subscriberId);
+        scope.requireAccessible(actor, subscriberId, Feature.DROPS);
         return view(drafts.saveDraft(subscriberId, intro, items, expectedVersion));
     }
 
     /** Publie le brouillon s'il ne reste aucun problème bloquant ; sinon {@code 422} avec la liste complète. */
     @Transactional
     public CuratedDrop publish(SessionUser actor, UUID subscriberId, long expectedVersion) {
-        scope.requireAccessible(actor, subscriberId);
+        scope.requireAccessible(actor, subscriberId, Feature.DROPS);
         DropView draft = drops.draft(subscriberId).orElseThrow(CurationService::noDraft);
         if (draft.version() != expectedVersion) {
             throw new SkimException(ErrorCode.DRAFT_VERSION_CONFLICT, HttpStatus.CONFLICT,
