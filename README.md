@@ -147,5 +147,7 @@ Identité (inscription, connexion, Google, déconnexion, réinitialisation, rôl
 
 ### Avant la production
 
+Installation pas à pas sur le VPS : [docs/deploiement-coolify.md](docs/deploiement-coolify.md) ([ADR 0029](docs/adr/0029-deploiement-vps-coolify.md)).
+
 - Choisir un fournisseur d'e-mail et renseigner les variables `SKIM_MAIL_*` (SMTP, [ADR 0027](docs/adr/0027-envoi-des-e-mails-par-smtp.md)), avec SPF et DKIM sur le domaine d'expédition.
 - Servir les trois applications sous un domaine commun ([ADR 0006](docs/adr/0006-sessions-csrf-cors.md)).
